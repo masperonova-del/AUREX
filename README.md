@@ -1,4 +1,4 @@
-# NOVA PAY Android
+# AUREX Android
 
 Application Android Kotlin + Jetpack Compose. Identité visuelle : noir profond, bleu électrique et argent.
 
@@ -36,7 +36,7 @@ Le schéma SQL est une fondation ; l'application Android utilise encore son auth
 
 ## Limites et sécurité
 
-NOVA PAY est un prototype éducatif. Il ne détient pas de fonds, n'émet pas de carte Visa/Mastercard et n'effectue aucun paiement réel. Les soldes et transactions sont fictifs. Une intégration financière réelle exigerait notamment des prestataires autorisés, les validations réglementaires applicables, une architecture serveur dédiée et des audits de sécurité. Ne pas saisir de vraies coordonnées bancaires ni de secrets dans le prototype.
+AUREX est un prototype éducatif. Il ne détient pas de fonds, n'émet pas de carte Visa/Mastercard et n'effectue aucun paiement réel. Les soldes et transactions sont fictifs. Une intégration financière réelle exigerait notamment des prestataires autorisés, les validations réglementaires applicables, une architecture serveur dédiée et des audits de sécurité. Ne pas saisir de vraies coordonnées bancaires ni de secrets dans le prototype.
 
 ## Compilation
 
@@ -57,4 +57,18 @@ Le parcours invité est conçu pour tester l'interface, pas pour ouvrir un compt
 
 ## Positionnement de lancement
 
-NOVA PAY reste pour le moment un prototype éducatif. Le lancement public ne doit pas annoncer de paiements, de carte émise, de dépôt, de retrait ou de solde réel tant qu'un partenaire agréé, les autorisations applicables, les contrôles de sécurité et les tests de conformité ne sont pas en place.
+AUREX reste pour le moment un prototype éducatif. Le lancement public ne doit pas annoncer de paiements, de carte émise, de dépôt, de retrait ou de solde réel tant qu'un partenaire agréé, les autorisations applicables, les contrôles de sécurité et les tests de conformité ne sont pas en place.
+
+
+## Configuration Supabase (AUREX 1.3)
+
+L'authentification distante utilise Supabase Auth avec une clé publishable. Configure ces deux valeurs localement dans `~/.gradle/gradle.properties` ou dans l'environnement du runner CI :
+
+```properties
+SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+```
+
+Le workflow GitHub lit les secrets `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY`. Ne jamais utiliser une clé `service_role` ou une clé secrète dans l'application Android. Sans ces paramètres, l'APK peut être compilée mais l'authentification distante reste désactivée.
+
+Les nouveaux comptes utilisent Supabase Auth (e-mail + mot de passe). Les anciens comptes locaux restent accessibles via l'option dédiée sur l'appareil où ils ont été créés. Le mode invité reste local et temporaire. Le portefeuille, les soldes et les opérations restent fictifs.
