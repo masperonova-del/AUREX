@@ -52,6 +52,7 @@ class MainActivity:ComponentActivity(){
  val context=LocalContext.current
  val prefs=remember{context.getSharedPreferences(PREFS_NAME,android.content.Context.MODE_PRIVATE)}
  val authStorage=remember{AuthStorage(context)}
+ val scope = rememberCoroutineScope()
  var currentUser by remember{mutableStateOf(NovaSupabase.currentUser() ?: authStorage.getCurrentUser())}
  var page by rememberSaveable{mutableIntStateOf(0)}
  var hidden by rememberSaveable{mutableStateOf(false)}
