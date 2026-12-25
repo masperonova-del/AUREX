@@ -15,9 +15,20 @@ val supabasePublishableKey = providers.gradleProperty("SUPABASE_PUBLISHABLE_KEY"
 fun buildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+// Keep transitive Lifecycle artifacts aligned with the stable 2.9.x line.
+// Newer 2.11.x artifacts require AGP 9 / API 37, outside this project's toolchain.
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "androidx.lifecycle") {
+            useVersion("2.9.4")
+            because("AUREX currently builds with AGP 8.10.x and compileSdk 36")
+        }
+    }
+}
+
 android {
     namespace = "com.novapay.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.novapay.app"
