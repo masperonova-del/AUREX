@@ -12,6 +12,14 @@ val supabasePublishableKey = providers.gradleProperty("SUPABASE_PUBLISHABLE_KEY"
     .orElse(providers.environmentVariable("SUPABASE_PUBLISHABLE_KEY"))
     .orNull.orEmpty()
 
+// AUREX release identity: the keystore is injected by CI and never committed.
+val aurexKeystoreFile = file("aurex-release-key.p12")
+val aurexStorePassword = System.getenv("AUREX_STORE_PASSWORD").orEmpty()
+val aurexKeyAlias = System.getenv("AUREX_KEY_ALIAS").orEmpty()
+val aurexKeyPassword = System.getenv("AUREX_KEY_PASSWORD").orEmpty()
+val aurexSigningConfigured = aurexKeystoreFile.isFile &&
+    aurexStorePassword.isNotBlank() && aurexKeyAlias.isNotBlank() && aurexKeyPassword.isNotBlank()
+
 fun buildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
@@ -48,6 +56,32 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    signingConfigs {
+        if (aurexSigningConfigured) {
+            create("aurexRelease") {
+                storeFile = aurexKeystoreFile
+                storeType = "PKCS12"
+                storePassword = aurexStorePassword
+                keyAlias = aurexKeyAlias
+                keyPassword = aurexKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            // CI debug APKs use the same permanent identity as future updates.
+            if (aurexSigningConfigured) {
+                signingConfig = signingConfigs.getByName("aurexRelease")
+            }
+        }
+        getByName("release") {
+            if (aurexSigningConfigured) {
+                signingConfig = signingConfigs.getByName("aurexRelease")
+            }
+        }
     }
 
     buildFeatures {
