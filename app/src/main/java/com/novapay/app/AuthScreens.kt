@@ -74,12 +74,12 @@ fun AuthScreen(
                         .background(Brush.linearGradient(listOf(AuthBlue, AuthPanel))),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("N", color = AuthGold, fontSize = 31.sp, fontWeight = FontWeight.Black)
+                    Text("A", color = AuthGold, fontSize = 31.sp, fontWeight = FontWeight.Black)
                 }
                 Spacer(Modifier.width(13.dp))
                 Column {
                     Text(
-                        "NOVA PAY",
+                        "AUREX",
                         color = AuthText,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -404,8 +404,8 @@ private fun AuthField(
 @Composable
 private fun AuthButton(
     text: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onClick: () -> Unit
 ) {
     Button(
         onClick = onClick,
