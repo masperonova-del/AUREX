@@ -29,12 +29,42 @@ jobs:
         with:
           gradle-version: "8.12"
 
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Configure permanent AUREX signing key
+        env:
+          AUREX_KEYSTORE_BASE64: ${{ secrets.AUREX_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$AUREX_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing AUREX_KEYSTORE_BASE64 repository secret. Configure the permanent AUREX signing key before building installable APKs."
+            exit 1
+          fi
+          mkdir -p app
+          printf '%s' "$AUREX_KEYSTORE_BASE64" | base64 --decode > app/aurex-release-key.p12
+          test -s app/aurex-release-key.p12
 
-      - name: Upload APK
+      - name: Build APK with permanent AUREX identity
+        env:
+          AUREX_STORE_PASSWORD: ${{ secrets.AUREX_STORE_PASSWORD }}
+          AUREX_KEY_ALIAS: ${{ secrets.AUREX_KEY_ALIAS }}
+          AUREX_KEY_PASSWORD: ${{ secrets.AUREX_KEY_PASSWORD }}
+        run: |
+          test -n "$AUREX_STORE_PASSWORD"
+          test -n "$AUREX_KEY_ALIAS"
+          test -n "$AUREX_KEY_PASSWORD"
+          gradle assembleDebug --stacktrace
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
           name: AUREX-debug-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Remove signing key from workspace
+        if: always()
+        run: rm -f app/aurex-release-key.p12
