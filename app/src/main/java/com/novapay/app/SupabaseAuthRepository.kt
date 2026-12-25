@@ -26,14 +26,13 @@ object SupabaseAuthRepository {
         }
 
         return try {
-            NovaSupabase.client.auth.signUpWith(Email) {
+            NovaSupabase.client.auth.signUpWith(Email, redirectUrl = NovaSupabase.AUTH_REDIRECT_URL) {
                 this.email = email.trim().lowercase()
                 this.password = password
                 data = buildJsonObject {
                     put("display_name", name.trim())
                     if (phone.isNotBlank()) put("phone", phone.trim())
                 }
-                redirectUrl = NovaSupabase.AUTH_REDIRECT_URL
             }
 
             val user = NovaSupabase.currentUser()
