@@ -74,7 +74,7 @@ object SupabaseAuthRepository {
             return RemoteAuthResult(message = "La connexion AUREX n'est pas disponible.")
         }
         return try {
-            NovaSupabase.client.auth.modifyUser {
+            NovaSupabase.client.auth.updateUser {
                 data {
                     put("display_name", name.trim())
                     put("phone", phone.trim())
