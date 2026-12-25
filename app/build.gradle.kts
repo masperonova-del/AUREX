@@ -64,9 +64,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    implementation(platform("io.github.jan-tennert.supabase:bom:3.9.0"))
+    // Pair Supabase 3.5.0 with Kotlin 2.2.21 as in the official Android quickstart.
+    implementation(platform("io.github.jan-tennert.supabase:bom:3.5.0"))
     implementation("io.github.jan-tennert.supabase:auth-kt")
-    implementation("io.ktor:ktor-client-android:3.4.0")
+    implementation("io.ktor:ktor-client-android:3.0.3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
