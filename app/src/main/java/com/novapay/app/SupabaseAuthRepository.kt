@@ -21,13 +21,13 @@ object SupabaseAuthRepository {
         if (!NovaSupabase.isConfigured) {
             return RemoteAuthResult(message = "La connexion AUREX n'est pas encore configurée.")
         }
-        if (name.isBlank() || !email.contains("@") || password.length < 10) {
-            return RemoteAuthResult(message = "Vérifie ton nom, ton adresse e-mail et ton mot de passe.")
+        AuthValidation.signUpError(name, email, password)?.let {
+            return RemoteAuthResult(message = it)
         }
 
         return try {
             NovaSupabase.client.auth.signUpWith(Email, redirectUrl = NovaSupabase.AUTH_REDIRECT_URL) {
-                this.email = email.trim().lowercase()
+                this.email = AuthValidation.normalizeEmail(email)
                 this.password = password
                 data = buildJsonObject {
                     put("display_name", name.trim())
@@ -52,13 +52,13 @@ object SupabaseAuthRepository {
         if (!NovaSupabase.isConfigured) {
             return RemoteAuthResult(message = "La connexion AUREX n'est pas encore configurée.")
         }
-        if (!email.contains("@") || password.isBlank()) {
-            return RemoteAuthResult(message = "Adresse e-mail ou mot de passe invalide.")
+        AuthValidation.signInError(email, password)?.let {
+            return RemoteAuthResult(message = it)
         }
 
         return try {
             NovaSupabase.client.auth.signInWith(Email) {
-                this.email = email.trim().lowercase()
+                this.email = AuthValidation.normalizeEmail(email)
                 this.password = password
             }
             val user = NovaSupabase.currentUser()
@@ -92,19 +92,6 @@ object SupabaseAuthRepository {
         NovaSupabase.client.auth.signOut()
     }
 
-    private fun safeMessage(error: Exception): String {
-        val detail = error.message.orEmpty().lowercase()
-        return when {
-            detail.contains("invalid login credentials") ->
-                "Adresse e-mail ou mot de passe incorrect."
-            detail.contains("email not confirmed") ->
-                "Confirme ton adresse e-mail avant de te connecter."
-            detail.contains("already registered") || detail.contains("user already exists") ->
-                "Un compte existe déjà avec cette adresse e-mail."
-            detail.contains("network") || detail.contains("connect") ||
-                detail.contains("timeout") || detail.contains("host") ->
-                "Connexion impossible. Vérifie Internet puis réessaie."
-            else -> "Une erreur est survenue. Vérifie les informations et réessaie."
-        }
-    }
+    private fun safeMessage(error: Exception): String =
+        AuthValidation.userFacingError(error.message.orEmpty())
 }
