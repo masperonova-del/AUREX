@@ -4,7 +4,7 @@ Application Android Kotlin + Jetpack Compose. Identité visuelle : noir profond,
 
 ## État actuel
 
-Prototype Android de démonstration : inscription/connexion locales, profil modifiable, solde fictif, carte de test non valide, opérations simulées et historique local.
+Prototype Android de démonstration : inscription/connexion distantes via Supabase Auth, compatibilité avec les anciens comptes locaux sur l'appareil, mode invité temporaire, profil, solde fictif, carte de test non valide, opérations simulées et historique local.
 
 ## Fondation backend Supabase
 
@@ -24,7 +24,7 @@ Le dossier `supabase/` contient le premier schéma SQL pour préparer une applic
 4. Récupérer l'URL du projet et la clé **publishable** depuis le panneau Connect. Ne jamais utiliser ni intégrer une clé `service_role` dans l'application Android.
 5. Communiquer uniquement l'URL du projet et la clé publishable si nécessaire pour configurer l'application. Ne jamais partager de mot de passe, code de connexion ou secret d'administration.
 
-Le schéma SQL est une fondation ; l'application Android utilise encore son authentification et son stockage locaux. La connexion réelle à Supabase sera faite dans une étape distincte, puis testée avec deux comptes et deux appareils.
+Le schéma SQL constitue une fondation de données séparée. La version 1.3 utilise Supabase Auth pour l'inscription, la connexion et la session distante ; les soldes, cartes et opérations restent des données de démonstration locales et ne sont pas synchronisés dans ces tables.
 
 ## Feuille de route
 
@@ -69,6 +69,6 @@ SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
-Le workflow GitHub lit les secrets `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY`. Ne jamais utiliser une clé `service_role` ou une clé secrète dans l'application Android. Sans ces paramètres, l'APK peut être compilée mais l'authentification distante reste désactivée.
+Le workflow GitHub exige les secrets `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY` et échoue si l'un manque. L'URL et la clé publishable sont intégrées au BuildConfig au moment de la compilation. Ne jamais utiliser une clé `service_role` ou une clé secrète dans l'application Android. Le callback Android `aurex://auth/callback` doit également être autorisé dans les URL de redirection de Supabase Auth.
 
-Les nouveaux comptes utilisent Supabase Auth (e-mail + mot de passe). Les anciens comptes locaux restent accessibles via l'option dédiée sur l'appareil où ils ont été créés. Le mode invité reste local et temporaire. Le portefeuille, les soldes et les opérations restent fictifs.
+Les nouveaux comptes utilisent Supabase Auth (e-mail + mot de passe). Les anciens comptes locaux restent accessibles via l'option dédiée sur l'appareil où ils ont été créés. Le mode invité reste local et temporaire. Le profil distant synchronise actuellement le nom et le téléphone ; l'adresse e-mail du compte distant est affichée en lecture seule, car son changement exige un parcours de confirmation distinct. Le portefeuille, les soldes et les opérations restent fictifs.
