@@ -11,6 +11,9 @@ on:
       - main
       - feature/aurex-v1-3
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,31 +32,42 @@ jobs:
         with:
           gradle-version: "8.12"
 
-      - name: Configure permanent AUREX signing key
+      - name: Configure and validate permanent AUREX signing key
         env:
           AUREX_KEYSTORE_BASE64: ${{ secrets.AUREX_KEYSTORE_BASE64 }}
+          AUREX_STORE_PASSWORD: ${{ secrets.AUREX_STORE_PASSWORD }}
+          AUREX_KEY_ALIAS: ${{ secrets.AUREX_KEY_ALIAS }}
         run: |
-          if [ -z "$AUREX_KEYSTORE_BASE64" ]; then
-            echo "::error::Missing AUREX_KEYSTORE_BASE64 repository secret. Configure the permanent AUREX signing key before building installable APKs."
-            exit 1
-          fi
+          set -euo pipefail
+          test -n "$AUREX_KEYSTORE_BASE64" || { echo "::error::Missing AUREX_KEYSTORE_BASE64"; exit 1; }
+          test -n "$AUREX_STORE_PASSWORD" || { echo "::error::Missing AUREX_STORE_PASSWORD"; exit 1; }
+          test -n "$AUREX_KEY_ALIAS" || { echo "::error::Missing AUREX_KEY_ALIAS"; exit 1; }
           mkdir -p app
           printf '%s' "$AUREX_KEYSTORE_BASE64" | base64 --decode > app/aurex-release-key.p12
           test -s app/aurex-release-key.p12
+          keytool -list -keystore app/aurex-release-key.p12 -storetype PKCS12 \
+            -alias "$AUREX_KEY_ALIAS" -storepass "$AUREX_STORE_PASSWORD" >/dev/null
+          echo "AUREX signing keystore decoded and validated."
 
-      - name: Build APK with permanent AUREX identity
+      - name: Build APK with permanent AUREX identity and Supabase Auth
         env:
           AUREX_STORE_PASSWORD: ${{ secrets.AUREX_STORE_PASSWORD }}
           AUREX_KEY_ALIAS: ${{ secrets.AUREX_KEY_ALIAS }}
           AUREX_KEY_PASSWORD: ${{ secrets.AUREX_KEY_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          test -n "$AUREX_STORE_PASSWORD"
-          test -n "$AUREX_KEY_ALIAS"
-          test -n "$AUREX_KEY_PASSWORD"
+          set -euo pipefail
+          test -n "$AUREX_STORE_PASSWORD" || { echo "::error::Missing AUREX_STORE_PASSWORD"; exit 1; }
+          test -n "$AUREX_KEY_ALIAS" || { echo "::error::Missing AUREX_KEY_ALIAS"; exit 1; }
+          test -n "$AUREX_KEY_PASSWORD" || { echo "::error::Missing AUREX_KEY_PASSWORD"; exit 1; }
+          test -n "$SUPABASE_URL" || { echo "::error::Missing SUPABASE_URL"; exit 1; }
+          test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Missing SUPABASE_PUBLISHABLE_KEY"; exit 1; }
           gradle assembleDebug --stacktrace
 
       - name: Verify APK signature
         run: |
+          set -euo pipefail
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
