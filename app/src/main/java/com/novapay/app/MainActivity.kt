@@ -281,15 +281,25 @@ class MainActivity:ComponentActivity(){
  }
 }
 
-@Composable fun Profile(user:AuthUser,open:()->Unit,onProfileUpdated:(AuthUser)->Unit,onLogout:()->Unit){
+@Composable fun Profile(
+ user:AuthUser,
+ open:()->Unit,
+ onProfileUpdated:suspend (AuthUser)->RemoteAuthResult,
+ onLogout:suspend ()->Boolean
+){
  var editing by remember { mutableStateOf(false) }
  var verifying by remember { mutableStateOf(false) }
  var name by remember(user.name) { mutableStateOf(user.name) }
  var email by remember(user.email) { mutableStateOf(user.email) }
  var phone by remember(user.phone) { mutableStateOf(user.phone) }
  var error by remember { mutableStateOf("") }
+ var logoutError by remember { mutableStateOf("") }
+ var saving by remember { mutableStateOf(false) }
+ var loggingOut by remember { mutableStateOf(false) }
+ val scope=rememberCoroutineScope()
+
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=24.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
-  Heading("Profil","Votre espace NOVA")
+  Heading("Profil","Votre espace AUREX")
   Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
    Row(verticalAlignment=Alignment.CenterVertically){
     Icon(Icons.Rounded.AccountCircle,null,tint=Gold,modifier=Modifier.size(42.dp))
@@ -314,10 +324,10 @@ class MainActivity:ComponentActivity(){
      }
      TextButton(onClick={verifying=true},enabled=!user.phoneVerified){Text(if(user.phoneVerified)"Vérifié" else "Vérifier",color=Gold)}
     }
-    InfoLine("Type de compte","Compte local de démonstration")
+    InfoLine("Type de compte",if(user.isRemote) "Compte AUREX connecté • Supabase" else "Ancien compte local • cet appareil")
    }
   }
-  Button(onClick={editing=true},enabled=!user.isGuest,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink,disabledContainerColor=Panel,disabledContentColor=Muted)){
+  Button(onClick={editing=true;error=""},enabled=!user.isGuest,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink,disabledContainerColor=Panel,disabledContentColor=Muted)){
    Icon(Icons.Rounded.Edit,null);Spacer(Modifier.width(8.dp));Text(if(user.isGuest) "Profil invité temporaire" else "Modifier mes informations")
   }
   listOf("Sécurité et confidentialité","Notifications","Centre d'aide","À propos de AUREX").forEach{label->
@@ -325,22 +335,69 @@ class MainActivity:ComponentActivity(){
     Icon(Icons.Rounded.Settings,null,tint=Gold);Spacer(Modifier.width(12.dp));Text(label,color=Silver,modifier=Modifier.weight(1f),fontSize=13.sp);Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
    }
   }
-  Button(onClick=onLogout,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF48252B),contentColor=Color.White)){
-   Icon(Icons.Rounded.Logout,null);Spacer(Modifier.width(8.dp));Text("Se déconnecter")
+  if(logoutError.isNotBlank()) Text(logoutError,color=Color(0xFFFF8A80),fontSize=12.sp)
+  Button(
+   onClick={
+    logoutError=""
+    scope.launch {
+     loggingOut=true
+     val success=runCatching { onLogout() }.getOrDefault(false)
+     loggingOut=false
+     if(!success) logoutError="La déconnexion a échoué. Vérifie ta connexion puis réessaie."
+    }
+   },
+   enabled=!loggingOut,
+   modifier=Modifier.fillMaxWidth().height(52.dp),
+   shape=RoundedCornerShape(14.dp),
+   colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF48252B),contentColor=Color.White)
+  ){
+   Icon(Icons.Rounded.Logout,null);Spacer(Modifier.width(8.dp));Text(if(loggingOut)"Déconnexion..." else "Se déconnecter")
   }
   Notice()
  }
- if(editing) AlertDialog(onDismissRequest={editing=false},containerColor=Panel,title={Text("Modifier le profil",color=Gold)},text={
-  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-   OutlinedTextField(value=name,onValueChange={name=it;error=""},label={Text("Nom complet")},singleLine=true)
-   OutlinedTextField(value=email,onValueChange={email=it;error=""},label={Text("Adresse e-mail")},singleLine=true)
-   OutlinedTextField(value=phone,onValueChange={phone=it;error=""},label={Text("Téléphone")},singleLine=true)
-   if(error.isNotBlank()) Text(error,color=Color(0xFFFF8A80),fontSize=12.sp)
-  }
- },confirmButton={TextButton(onClick={
-  if(name.isBlank()||!email.contains("@")) error="Vérifie le nom et l'adresse e-mail."
-  else {onProfileUpdated(user.copy(name=name.trim(),email=email.trim(),phone=phone.trim()));editing=false}
- }){Text("Enregistrer",color=Gold)}},dismissButton={TextButton(onClick={editing=false}){Text("Annuler",color=Muted)}})
+ if(editing) AlertDialog(
+  onDismissRequest={if(!saving) editing=false},
+  containerColor=Panel,
+  title={Text("Modifier le profil",color=Gold)},
+  text={
+   Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+    OutlinedTextField(value=name,onValueChange={name=it;error=""},label={Text("Nom complet")},singleLine=true)
+    if(user.isRemote){
+     InfoLine("Adresse e-mail",user.email)
+     Text("La modification de l'adresse e-mail nécessite une procédure de confirmation distincte.",color=Muted,fontSize=10.sp)
+    }else{
+     OutlinedTextField(value=email,onValueChange={email=it;error=""},label={Text("Adresse e-mail")},singleLine=true)
+    }
+    OutlinedTextField(value=phone,onValueChange={phone=it;error=""},label={Text("Téléphone")},singleLine=true)
+    if(error.isNotBlank()) Text(error,color=Color(0xFFFF8A80),fontSize=12.sp)
+   }
+  },
+  confirmButton={
+   TextButton(
+    enabled=!saving,
+    onClick={
+     if(name.isBlank()||(!user.isRemote&&!email.contains("@"))) {
+      error="Vérifie le nom et l'adresse e-mail."
+     } else {
+      scope.launch {
+       saving=true
+       val result=runCatching {
+        onProfileUpdated(user.copy(name=name.trim(),email=if(user.isRemote) user.email else email.trim(),phone=phone.trim()))
+       }.getOrElse { RemoteAuthResult(message="Impossible d'enregistrer le profil. Réessaie.") }
+       saving=false
+       if(result.user!=null) {
+        editing=false
+        error=""
+       } else {
+        error=result.message.ifBlank { "Le profil n'a pas pu être actualisé." }
+       }
+      }
+     }
+    }
+   ){Text(if(saving)"Enregistrement..." else "Enregistrer",color=Gold)}
+  },
+  dismissButton={TextButton(enabled=!saving,onClick={editing=false}){Text("Annuler",color=Muted)}}
+ )
  if(verifying) AlertDialog(onDismissRequest={verifying=false},containerColor=Panel,title={Text("Vérification du téléphone",color=Gold)},text={Text("Le service d'envoi de SMS n'est pas encore connecté. Ton numéro reste donc non vérifié. Nous ne pouvons pas confirmer un numéro sans code envoyé par un prestataire SMS.",color=Silver)},confirmButton={TextButton(onClick={verifying=false}){Text("Compris",color=Gold)}})
 }
 @Composable fun Heading(title:String,sub:String){Column(Modifier.padding(bottom=4.dp)){Text(title,fontSize=27.sp,fontWeight=FontWeight.Bold,color=Silver);Text(sub,fontSize=12.sp,color=Muted)}}
