@@ -3,6 +3,7 @@ package com.novapay.app
 import android.os.Bundle
 import android.content.Intent
 import io.github.jan.supabase.auth.handleDeeplinks
+import io.github.jan.supabase.auth.status.SessionStatus
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -66,6 +67,22 @@ class MainActivity:ComponentActivity(){
  var txLabel by rememberSaveable{mutableStateOf("")}
  var txError by rememberSaveable{mutableStateOf("")}
  var dialog by remember{mutableStateOf(false)}
+
+ LaunchedEffect(Unit) {
+  NovaSupabase.client.auth.sessionStatus.collect { status ->
+   when (status) {
+    is SessionStatus.Authenticated -> {
+     NovaSupabase.currentUser()?.let { currentUser = it }
+    }
+    is SessionStatus.NotAuthenticated -> {
+     if (currentUser?.isRemote == true) {
+      currentUser = authStorage.getCurrentUser()
+     }
+    }
+    SessionStatus.LoadingFromStorage, SessionStatus.NetworkError -> Unit
+   }
+  }
+ }
 
  MaterialTheme(colorScheme=darkColorScheme(primary=Gold,secondary=Violet,background=Ink,surface=Panel)){
   LaunchedEffect(currentUser?.walletExpiresAt) {
@@ -132,31 +149,32 @@ class MainActivity:ComponentActivity(){
       2->ActivityPage(history)
       else->Profile(user=user,open={dialog=true},onProfileUpdated={updated->
         if (user.isRemote) {
-         scope.launch {
-          val result = SupabaseAuthRepository.updateProfile(updated.name, updated.phone)
-          result.user?.let { currentUser = it }
-         }
+         SupabaseAuthRepository.updateProfile(updated.name, updated.phone)
         } else {
-         authStorage.updateProfile(updated.name,updated.email,updated.phone)?.let{currentUser=it}
+         val saved = authStorage.updateProfile(updated.name,updated.email,updated.phone)
+         if (saved != null) RemoteAuthResult(user=saved)
+         else RemoteAuthResult(message="Impossible d'enregistrer le profil local.")
         }
        },onLogout={
-       scope.launch {
-        if (user.isRemote) {
-         runCatching { SupabaseAuthRepository.signOut() }
+        val signedOut = if (user.isRemote) {
+         runCatching { SupabaseAuthRepository.signOut() }.isSuccess
         } else {
          authStorage.logout()
+         true
         }
-        if(user.isGuest){
-        prefs.edit().clear().apply()
-        balance=125000L
-        history=""
-        frozen=false
-        spendingLimit=100000
-       }
-        currentUser=null
-        page=0
-       }
-      })
+        if (signedOut) {
+         if(user.isGuest){
+          prefs.edit().clear().apply()
+          balance=125000L
+          history=""
+          frozen=false
+          spendingLimit=100000
+         }
+         currentUser=null
+         page=0
+        }
+        signedOut
+       })
      }
     }
     if(transactionDialog) AlertDialog(onDismissRequest={transactionDialog=false},containerColor=Panel,title={Text("Transaction simulée",color=Gold)},text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){Text("Démonstration uniquement — aucun paiement réel.",color=Muted,fontSize=12.sp);OutlinedTextField(value=txLabel,onValueChange={txLabel=it;txError=""},label={Text("Libellé")},singleLine=true);OutlinedTextField(value=txAmount,onValueChange={txAmount=it.filter{c->c.isDigit()};txError=""},label={Text("Montant en FCFA")},singleLine=true);if(txError.isNotBlank())Text(txError,color=Color(0xFFFF8A80),fontSize=12.sp)}},confirmButton={TextButton(onClick={val amount=txAmount.toLongOrNull();when{txLabel.isBlank()->txError="Ajoute un libellé.";amount==null||amount<=0->txError="Montant invalide.";amount>balance->txError="Solde fictif insuffisant.";else->{balance-=amount;prefs.edit().putLong(KEY_BALANCE,balance).apply();val row="${System.currentTimeMillis()}|${txLabel.replace("|"," ")}|-$amount";history=if(history.isBlank())row else "$row\n$history";prefs.edit().putString(KEY_HISTORY,history).apply();txLabel="";txAmount="";txError="";transactionDialog=false}}}){Text("Confirmer la simulation",color=Gold)}},dismissButton={TextButton(onClick={transactionDialog=false}){Text("Annuler",color=Muted)}})
