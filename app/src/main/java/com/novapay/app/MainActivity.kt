@@ -3,6 +3,7 @@ package com.novapay.app
 import android.os.Bundle
 import android.content.Intent
 import io.github.jan.supabase.auth.handleDeeplinks
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -79,7 +80,7 @@ class MainActivity:ComponentActivity(){
       currentUser = authStorage.getCurrentUser()
      }
     }
-    SessionStatus.LoadingFromStorage, SessionStatus.NetworkError -> Unit
+    SessionStatus.Initializing, is SessionStatus.RefreshFailure -> Unit
    }
   }
  }
