@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - feature/aurex-supabase-auth-v1
+      - fix/aurex-auth-session-ci
   pull_request:
     branches:
       - main
@@ -63,7 +64,7 @@ jobs:
           test -n "$AUREX_KEY_PASSWORD" || { echo "::error::Missing AUREX_KEY_PASSWORD"; exit 1; }
           test -n "$SUPABASE_URL" || { echo "::error::Missing SUPABASE_URL"; exit 1; }
           test -n "$SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Missing SUPABASE_PUBLISHABLE_KEY"; exit 1; }
-          gradle assembleDebug --stacktrace
+          gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Verify APK signature
         run: |
