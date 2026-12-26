@@ -1,0 +1,43 @@
+package com.novapay.app
+
+/**
+ * Pure validation and error translation for the remote authentication flow.
+ * Kept independent from Android and Supabase so it can be unit-tested.
+ */
+internal object AuthValidation {
+
+    fun signUpError(name: String, email: String, password: String): String? {
+        return when {
+            name.isBlank() || !email.contains("@") || password.length < 10 ->
+                "Vérifie ton nom, ton adresse e-mail et ton mot de passe."
+            else -> null
+        }
+    }
+
+    fun signInError(email: String, password: String): String? {
+        return when {
+            !email.contains("@") || password.isBlank() ->
+                "Adresse e-mail ou mot de passe invalide."
+            else -> null
+        }
+    }
+
+    fun normalizeEmail(email: String): String =
+        email.trim().lowercase()
+
+    fun userFacingError(rawMessage: String): String {
+        val detail = rawMessage.lowercase()
+        return when {
+            detail.contains("invalid login credentials") ->
+                "Adresse e-mail ou mot de passe incorrect."
+            detail.contains("email not confirmed") ->
+                "Confirme ton adresse e-mail avant de te connecter."
+            detail.contains("already registered") || detail.contains("user already exists") ->
+                "Un compte existe déjà avec cette adresse e-mail."
+            detail.contains("network") || detail.contains("connect") ||
+                detail.contains("timeout") || detail.contains("host") ->
+                "Connexion impossible. Vérifie Internet puis réessaie."
+            else -> "Une erreur est survenue. Vérifie les informations et réessaie."
+        }
+    }
+}

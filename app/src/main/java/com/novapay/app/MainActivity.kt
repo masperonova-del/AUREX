@@ -1,6 +1,10 @@
 package com.novapay.app
 
 import android.os.Bundle
+import android.content.Intent
+import io.github.jan.supabase.auth.handleDeeplinks
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
@@ -21,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
 
 private val Ink=Color(0xFF070A10); private val Panel=Color(0xFF111724)
 private val Blue=Color(0xFF18263D); private val Gold=Color(0xFFD9BD79)
@@ -34,16 +39,24 @@ private const val KEY_HISTORY="demo_history"
 
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState)
+ NovaSupabase.client.handleDeeplinks(intent)
  window.statusBarColor=android.graphics.Color.rgb(8,11,18)
  window.navigationBarColor=android.graphics.Color.rgb(8,11,18)
  setContent { NovaApp() }}
+
+ override fun onNewIntent(intent: Intent) {
+  super.onNewIntent(intent)
+  setIntent(intent)
+  NovaSupabase.client.handleDeeplinks(intent)
+ }
 }
 
 @Composable fun NovaApp(){
  val context=LocalContext.current
  val prefs=remember{context.getSharedPreferences(PREFS_NAME,android.content.Context.MODE_PRIVATE)}
  val authStorage=remember{AuthStorage(context)}
- var currentUser by remember{mutableStateOf(authStorage.getCurrentUser())}
+ val scope = rememberCoroutineScope()
+ var currentUser by remember{mutableStateOf(NovaSupabase.currentUser() ?: authStorage.getCurrentUser())}
  var page by rememberSaveable{mutableIntStateOf(0)}
  var hidden by rememberSaveable{mutableStateOf(false)}
  var frozen by remember{mutableStateOf(prefs.getBoolean(KEY_FROZEN,false))}
@@ -55,6 +68,22 @@ class MainActivity:ComponentActivity(){
  var txLabel by rememberSaveable{mutableStateOf("")}
  var txError by rememberSaveable{mutableStateOf("")}
  var dialog by remember{mutableStateOf(false)}
+
+ LaunchedEffect(Unit) {
+  NovaSupabase.client.auth.sessionStatus.collect { status ->
+   when (status) {
+    is SessionStatus.Authenticated -> {
+     NovaSupabase.currentUser()?.let { currentUser = it }
+    }
+    is SessionStatus.NotAuthenticated -> {
+     if (currentUser?.isRemote == true) {
+      currentUser = authStorage.getCurrentUser()
+     }
+    }
+    SessionStatus.Initializing, is SessionStatus.RefreshFailure -> Unit
+   }
+  }
+ }
 
  MaterialTheme(colorScheme=darkColorScheme(primary=Gold,secondary=Violet,background=Ink,surface=Panel)){
   LaunchedEffect(currentUser?.walletExpiresAt) {
@@ -78,7 +107,15 @@ class MainActivity:ComponentActivity(){
   }
 
   if(currentUser==null){
-   AuthScreen(authStorage=authStorage,onAuthenticated={user->
+   AuthScreen(
+    authStorage = authStorage,
+    onSignUp = { name, email, phone, password ->
+     SupabaseAuthRepository.signUp(name, email, phone, password)
+    },
+    onSignIn = { email, password ->
+     SupabaseAuthRepository.signIn(email, password)
+    },
+    onAuthenticated={user->
     if(user.isGuest){
      prefs.edit().clear().apply()
      balance=125000L
@@ -111,22 +148,38 @@ class MainActivity:ComponentActivity(){
       0->Home(hidden,{hidden=!hidden},frozen,toggleFrozen,{page=1},{page=2},balance,{transactionDialog=true},user.walletExpiresAt)
       1->Cards(frozen,toggleFrozen,spendingLimit,updateLimit)
       2->ActivityPage(history)
-      else->Profile(user=user,open={dialog=true},onProfileUpdated={updated->authStorage.updateProfile(updated.name,updated.email,updated.phone)?.let{currentUser=it}},onLogout={
-       authStorage.logout()
-       if(user.isGuest){
-        prefs.edit().clear().apply()
-        balance=125000L
-        history=""
-        frozen=false
-        spendingLimit=100000
-       }
-       currentUser=null
-       page=0
-      })
+      else->Profile(user=user,open={dialog=true},onProfileUpdated={updated->
+        if (user.isRemote) {
+         SupabaseAuthRepository.updateProfile(updated.name, updated.phone)
+        } else {
+         val saved = authStorage.updateProfile(updated.name,updated.email,updated.phone)
+         if (saved != null) RemoteAuthResult(user=saved)
+         else RemoteAuthResult(message="Impossible d'enregistrer le profil local.")
+        }
+       },onLogout={
+        val signedOut = if (user.isRemote) {
+         runCatching { SupabaseAuthRepository.signOut() }.isSuccess
+        } else {
+         authStorage.logout()
+         true
+        }
+        if (signedOut) {
+         if(user.isGuest){
+          prefs.edit().clear().apply()
+          balance=125000L
+          history=""
+          frozen=false
+          spendingLimit=100000
+         }
+         currentUser=null
+         page=0
+        }
+        signedOut
+       })
      }
     }
     if(transactionDialog) AlertDialog(onDismissRequest={transactionDialog=false},containerColor=Panel,title={Text("Transaction simulée",color=Gold)},text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){Text("Démonstration uniquement — aucun paiement réel.",color=Muted,fontSize=12.sp);OutlinedTextField(value=txLabel,onValueChange={txLabel=it;txError=""},label={Text("Libellé")},singleLine=true);OutlinedTextField(value=txAmount,onValueChange={txAmount=it.filter{c->c.isDigit()};txError=""},label={Text("Montant en FCFA")},singleLine=true);if(txError.isNotBlank())Text(txError,color=Color(0xFFFF8A80),fontSize=12.sp)}},confirmButton={TextButton(onClick={val amount=txAmount.toLongOrNull();when{txLabel.isBlank()->txError="Ajoute un libellé.";amount==null||amount<=0->txError="Montant invalide.";amount>balance->txError="Solde fictif insuffisant.";else->{balance-=amount;prefs.edit().putLong(KEY_BALANCE,balance).apply();val row="${System.currentTimeMillis()}|${txLabel.replace("|"," ")}|-$amount";history=if(history.isBlank())row else "$row\n$history";prefs.edit().putString(KEY_HISTORY,history).apply();txLabel="";txAmount="";txError="";transactionDialog=false}}}){Text("Confirmer la simulation",color=Gold)}},dismissButton={TextButton(onClick={transactionDialog=false}){Text("Annuler",color=Muted)}})
-    if(dialog) AlertDialog(onDismissRequest={dialog=false},containerColor=Panel,title={Text("NOVA PAY",color=Gold)},text={Text("Cette rubrique est une maquette. Aucune opération bancaire réelle n'est effectuée.",color=Silver)},confirmButton={TextButton(onClick={dialog=false}){Text("Fermer",color=Gold)}})
+    if(dialog) AlertDialog(onDismissRequest={dialog=false},containerColor=Panel,title={Text("AUREX",color=Gold)},text={Text("Cette rubrique est une maquette. Aucune opération bancaire réelle n'est effectuée.",color=Silver)},confirmButton={TextButton(onClick={dialog=false}){Text("Fermer",color=Gold)}})
    }
   }
  }
@@ -138,7 +191,7 @@ class MainActivity:ComponentActivity(){
  Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(5.dp).clip(CircleShape).background(Violet))
  }
  Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)){
- Text("NOVA PAY",fontSize=19.sp,fontWeight=FontWeight.Black,letterSpacing=2.sp,color=Silver)
+ Text("AUREX",fontSize=19.sp,fontWeight=FontWeight.Black,letterSpacing=2.sp,color=Silver)
  Text("PRIVATE DIGITAL EXPERIENCE",fontSize=9.sp,letterSpacing=1.2.sp,color=Muted)
  }
  }
@@ -171,9 +224,9 @@ class MainActivity:ComponentActivity(){
 @Composable fun CardVisual(frozen:Boolean){
  Box(Modifier.fillMaxWidth().height(202.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(Color(0xFF25334A),Color(0xFF0D1421),Color(0xFF1B2638)))).border(1.dp,Gold.copy(.72f),RoundedCornerShape(24.dp)).padding(21.dp)){
  Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.SpaceBetween){
- Row(verticalAlignment=Alignment.CenterVertically){Text("NOVA",color=Gold,fontSize=18.sp,fontWeight=FontWeight.Black,letterSpacing=3.sp);Spacer(Modifier.weight(1f));Text("VIRTUAL • TEST",color=Gold,fontSize=9.sp,letterSpacing=1.1.sp)}
+ Row(verticalAlignment=Alignment.CenterVertically){Text("AUREX",color=Gold,fontSize=18.sp,fontWeight=FontWeight.Black,letterSpacing=3.sp);Spacer(Modifier.weight(1f));Text("VIRTUAL • TEST",color=Gold,fontSize=9.sp,letterSpacing=1.1.sp)}
  Column(verticalArrangement=Arrangement.spacedBy(7.dp)){Text("••••  ••••  ••••  2048",color=Silver,fontSize=18.sp,letterSpacing=2.sp);Row{Text("CARTE DE TEST",color=Muted,fontSize=9.sp);Spacer(Modifier.weight(1f));Text("NON VALIDE",color=Gold,fontWeight=FontWeight.Bold,fontSize=9.sp)}}
- Row(verticalAlignment=Alignment.CenterVertically){Text("NOVA MEMBER",color=Silver,fontSize=10.sp);Spacer(Modifier.weight(1f));Text("N",color=Gold,fontSize=27.sp,fontWeight=FontWeight.Black)}
+ Row(verticalAlignment=Alignment.CenterVertically){Text("AUREX MEMBER",color=Silver,fontSize=10.sp);Spacer(Modifier.weight(1f));Text("N",color=Gold,fontSize=27.sp,fontWeight=FontWeight.Black)}
  }
  if(frozen) Box(Modifier.fillMaxSize().background(Ink.copy(.78f)),contentAlignment=Alignment.Center){Text("CARTE GELÉE • DÉMO",color=Gold,fontWeight=FontWeight.Bold)}
  }
@@ -202,7 +255,7 @@ class MainActivity:ComponentActivity(){
  Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
  Text("Informations de démonstration",color=Silver,fontWeight=FontWeight.SemiBold)
  InfoLine("Numéro affiché","•••• •••• •••• 2048")
- InfoLine("Titulaire","NOVA MEMBER")
+ InfoLine("Titulaire","AUREX MEMBER")
  InfoLine("Réseau","Aucun réseau de paiement")
  InfoLine("Sécurité","Aucun CVV ni code bancaire")
  }
@@ -229,15 +282,25 @@ class MainActivity:ComponentActivity(){
  }
 }
 
-@Composable fun Profile(user:AuthUser,open:()->Unit,onProfileUpdated:(AuthUser)->Unit,onLogout:()->Unit){
+@Composable fun Profile(
+ user:AuthUser,
+ open:()->Unit,
+ onProfileUpdated:suspend (AuthUser)->RemoteAuthResult,
+ onLogout:suspend ()->Boolean
+){
  var editing by remember { mutableStateOf(false) }
  var verifying by remember { mutableStateOf(false) }
  var name by remember(user.name) { mutableStateOf(user.name) }
  var email by remember(user.email) { mutableStateOf(user.email) }
  var phone by remember(user.phone) { mutableStateOf(user.phone) }
  var error by remember { mutableStateOf("") }
+ var logoutError by remember { mutableStateOf("") }
+ var saving by remember { mutableStateOf(false) }
+ var loggingOut by remember { mutableStateOf(false) }
+ val scope=rememberCoroutineScope()
+
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=24.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
-  Heading("Profil","Votre espace NOVA")
+  Heading("Profil","Votre espace AUREX")
   Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
    Row(verticalAlignment=Alignment.CenterVertically){
     Icon(Icons.Rounded.AccountCircle,null,tint=Gold,modifier=Modifier.size(42.dp))
@@ -262,33 +325,80 @@ class MainActivity:ComponentActivity(){
      }
      TextButton(onClick={verifying=true},enabled=!user.phoneVerified){Text(if(user.phoneVerified)"Vérifié" else "Vérifier",color=Gold)}
     }
-    InfoLine("Type de compte","Compte local de démonstration")
+    InfoLine("Type de compte",if(user.isRemote) "Compte AUREX connecté • Supabase" else "Ancien compte local • cet appareil")
    }
   }
-  Button(onClick={editing=true},enabled=!user.isGuest,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink,disabledContainerColor=Panel,disabledContentColor=Muted)){
+  Button(onClick={editing=true;error=""},enabled=!user.isGuest,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink,disabledContainerColor=Panel,disabledContentColor=Muted)){
    Icon(Icons.Rounded.Edit,null);Spacer(Modifier.width(8.dp));Text(if(user.isGuest) "Profil invité temporaire" else "Modifier mes informations")
   }
-  listOf("Sécurité et confidentialité","Notifications","Centre d'aide","À propos de NOVA PAY").forEach{label->
+  listOf("Sécurité et confidentialité","Notifications","Centre d'aide","À propos de AUREX").forEach{label->
    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).clickable{open()}.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
     Icon(Icons.Rounded.Settings,null,tint=Gold);Spacer(Modifier.width(12.dp));Text(label,color=Silver,modifier=Modifier.weight(1f),fontSize=13.sp);Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
    }
   }
-  Button(onClick=onLogout,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(14.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF48252B),contentColor=Color.White)){
-   Icon(Icons.Rounded.Logout,null);Spacer(Modifier.width(8.dp));Text("Se déconnecter")
+  if(logoutError.isNotBlank()) Text(logoutError,color=Color(0xFFFF8A80),fontSize=12.sp)
+  Button(
+   onClick={
+    logoutError=""
+    scope.launch {
+     loggingOut=true
+     val success=runCatching { onLogout() }.getOrDefault(false)
+     loggingOut=false
+     if(!success) logoutError="La déconnexion a échoué. Vérifie ta connexion puis réessaie."
+    }
+   },
+   enabled=!loggingOut,
+   modifier=Modifier.fillMaxWidth().height(52.dp),
+   shape=RoundedCornerShape(14.dp),
+   colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF48252B),contentColor=Color.White)
+  ){
+   Icon(Icons.Rounded.Logout,null);Spacer(Modifier.width(8.dp));Text(if(loggingOut)"Déconnexion..." else "Se déconnecter")
   }
   Notice()
  }
- if(editing) AlertDialog(onDismissRequest={editing=false},containerColor=Panel,title={Text("Modifier le profil",color=Gold)},text={
-  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-   OutlinedTextField(value=name,onValueChange={name=it;error=""},label={Text("Nom complet")},singleLine=true)
-   OutlinedTextField(value=email,onValueChange={email=it;error=""},label={Text("Adresse e-mail")},singleLine=true)
-   OutlinedTextField(value=phone,onValueChange={phone=it;error=""},label={Text("Téléphone")},singleLine=true)
-   if(error.isNotBlank()) Text(error,color=Color(0xFFFF8A80),fontSize=12.sp)
-  }
- },confirmButton={TextButton(onClick={
-  if(name.isBlank()||!email.contains("@")) error="Vérifie le nom et l'adresse e-mail."
-  else {onProfileUpdated(user.copy(name=name.trim(),email=email.trim(),phone=phone.trim()));editing=false}
- }){Text("Enregistrer",color=Gold)}},dismissButton={TextButton(onClick={editing=false}){Text("Annuler",color=Muted)}})
+ if(editing) AlertDialog(
+  onDismissRequest={if(!saving) editing=false},
+  containerColor=Panel,
+  title={Text("Modifier le profil",color=Gold)},
+  text={
+   Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+    OutlinedTextField(value=name,onValueChange={name=it;error=""},label={Text("Nom complet")},singleLine=true)
+    if(user.isRemote){
+     InfoLine("Adresse e-mail",user.email)
+     Text("La modification de l'adresse e-mail nécessite une procédure de confirmation distincte.",color=Muted,fontSize=10.sp)
+    }else{
+     OutlinedTextField(value=email,onValueChange={email=it;error=""},label={Text("Adresse e-mail")},singleLine=true)
+    }
+    OutlinedTextField(value=phone,onValueChange={phone=it;error=""},label={Text("Téléphone")},singleLine=true)
+    if(error.isNotBlank()) Text(error,color=Color(0xFFFF8A80),fontSize=12.sp)
+   }
+  },
+  confirmButton={
+   TextButton(
+    enabled=!saving,
+    onClick={
+     if(name.isBlank()||(!user.isRemote&&!email.contains("@"))) {
+      error="Vérifie le nom et l'adresse e-mail."
+     } else {
+      scope.launch {
+       saving=true
+       val result=runCatching {
+        onProfileUpdated(user.copy(name=name.trim(),email=if(user.isRemote) user.email else email.trim(),phone=phone.trim()))
+       }.getOrElse { RemoteAuthResult(message="Impossible d'enregistrer le profil. Réessaie.") }
+       saving=false
+       if(result.user!=null) {
+        editing=false
+        error=""
+       } else {
+        error=result.message.ifBlank { "Le profil n'a pas pu être actualisé." }
+       }
+      }
+     }
+    }
+   ){Text(if(saving)"Enregistrement..." else "Enregistrer",color=Gold)}
+  },
+  dismissButton={TextButton(enabled=!saving,onClick={editing=false}){Text("Annuler",color=Muted)}}
+ )
  if(verifying) AlertDialog(onDismissRequest={verifying=false},containerColor=Panel,title={Text("Vérification du téléphone",color=Gold)},text={Text("Le service d'envoi de SMS n'est pas encore connecté. Ton numéro reste donc non vérifié. Nous ne pouvons pas confirmer un numéro sans code envoyé par un prestataire SMS.",color=Silver)},confirmButton={TextButton(onClick={verifying=false}){Text("Compris",color=Gold)}})
 }
 @Composable fun Heading(title:String,sub:String){Column(Modifier.padding(bottom=4.dp)){Text(title,fontSize=27.sp,fontWeight=FontWeight.Bold,color=Silver);Text(sub,fontSize=12.sp,color=Muted)}}
@@ -302,7 +412,7 @@ class MainActivity:ComponentActivity(){
 }
 @Composable fun Notice(){
  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).padding(15.dp)){
- Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.Shield,null,tint=Gold);Spacer(Modifier.width(8.dp));Text("NOVA PAY 1.2 • DÉMONSTRATION",color=Gold,fontWeight=FontWeight.Bold,fontSize=12.sp)}
+ Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.Shield,null,tint=Gold);Spacer(Modifier.width(8.dp));Text("AUREX 1.2 • DÉMONSTRATION",color=Gold,fontWeight=FontWeight.Bold,fontSize=12.sp)}
  Spacer(Modifier.height(6.dp));Text("Cette carte est fictive : elle ne possède aucun numéro bancaire valide, aucun CVV et aucun réseau de paiement. Le solde, le plafond et les opérations sont simulés et stockés uniquement sur cet appareil. Aucun paiement réel n'est possible.",color=Muted,fontSize=11.sp,lineHeight=16.sp)
  }
 }

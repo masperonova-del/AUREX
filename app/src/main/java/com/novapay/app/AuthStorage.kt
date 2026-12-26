@@ -21,7 +21,8 @@ data class AuthUser(
     val phoneVerified: Boolean,
     val isGuest: Boolean = false,
     val walletId: String? = null,
-    val walletExpiresAt: Long? = null
+    val walletExpiresAt: Long? = null,
+    val isRemote: Boolean = false
 )
 
 enum class AuthStorageResult {
