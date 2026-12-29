@@ -27,13 +27,21 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # Install only SDK packages required by this project. The legacy
+      # "tools" package is no longer available in current Android SDK repos.
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -57,7 +65,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk)
+          test "${#apks[@]}" -ge 2
+          for apk in "${apks[@]}"; do
             test -s "$apk"
             unzip -t "$apk" >/dev/null
             sha256sum "$apk"
@@ -80,7 +91,7 @@ jobs:
   codeql:
     name: CodeQL security analysis
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions:
       actions: read
       contents: read
@@ -89,11 +100,27 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
           languages: java-kotlin
-          build-mode: autobuild
+          build-mode: manual
+
+      # Build with the pinned Gradle CLI. CodeQL autobuild would invoke the
+      # repository wrapper (8.6), which is below this project's AGP minimum.
+      - name: Build for CodeQL analysis
+        run: gradle --no-daemon assembleDebug
 
       - name: Analyze
         uses: github/codeql-action/analyze@v3
