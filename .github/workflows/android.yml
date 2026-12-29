@@ -1,15 +1,27 @@
-name: Build NOVA PAY APK
+name: AUREX — Complete CI
 
 on:
   workflow_dispatch:
+  schedule:
+    # Avoid the top of the hour, when GitHub Actions is busiest.
+    - cron: "17 * * * *"
   push:
     branches: [main]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: aurex-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  android-quality:
+    name: Android validation, tests and APK builds
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -20,17 +32,70 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+          cache-cleanup: on-success
 
-      - name: Build debug APK
-        run: gradle assembleDebug
+      - name: Validate Gradle project
+        run: gradle --no-daemon projects
 
-      - name: Upload APK
+      - name: Run unit tests
+        run: gradle --no-daemon testDebugUnitTest
+
+      - name: Run Android Lint
+        run: gradle --no-daemon lintDebug
+
+      - name: Build debug and release APKs
+        run: gradle --no-daemon assembleDebug assembleRelease
+
+      - name: Verify generated APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            test -s "$apk"
+            unzip -t "$apk" >/dev/null
+            sha256sum "$apk"
+          done
+
+      - name: Upload APKs and quality reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NOVA-PAY-debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          name: aurex-ci-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            app/build/outputs/apk/**/*.apk
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+            app/build/test-results/testDebugUnitTest/**
+            app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 7
+
+  codeql:
+    name: CodeQL security analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: java-kotlin
+          build-mode: autobuild
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:java-kotlin"
