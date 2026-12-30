@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   schedule:
     # Avoid the top of the hour, when GitHub Actions is busiest.
-    - cron: "17 * * * *"
+    - cron: "23 * * * *"
   push:
     branches: [main]
   pull_request:
