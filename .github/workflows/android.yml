@@ -25,6 +25,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # GitHub schedules run from the default branch. Build the development
+          # branch for scheduled runs; preserve normal refs for manual/push/PR runs.
+          ref: ${{ github.event_name == 'schedule' && 'refs/heads/feature/aurex-v1-3' || github.ref }}
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -90,7 +94,7 @@ jobs:
             app/build/test-results/testDebugUnitTest/**
             app/build/reports/tests/testDebugUnitTest/**
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 30
 
   codeql:
     name: CodeQL security analysis
