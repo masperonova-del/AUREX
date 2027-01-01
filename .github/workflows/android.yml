@@ -107,6 +107,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Keep security analysis aligned with the scheduled development build.
+          ref: ${{ github.event_name == 'schedule' && 'refs/heads/feature/aurex-v1-3' || github.ref }}
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
