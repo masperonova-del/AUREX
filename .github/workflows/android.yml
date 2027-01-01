@@ -7,10 +7,12 @@ on:
       - main
       - feature/aurex-supabase-auth-v1
       - fix/aurex-auth-session-ci
+      - integration/aurex-supabase-auth-v1-3
   pull_request:
     branches:
       - main
       - feature/aurex-v1-3
+      - integration/aurex-supabase-auth-v1-3
 
 permissions:
   contents: read
