@@ -150,6 +150,9 @@ class MainActivity:ComponentActivity(){
     onSignIn = { email, password ->
      SupabaseAuthRepository.signIn(email, password)
     },
+    onResendConfirmation = { email ->
+     SupabaseAuthRepository.resendSignupConfirmation(email)
+    },
     onAuthenticated={user->
     if(user.isGuest){
      AccountStorageScope.clearDemoPrefs(prefs, AccountStorageScope.forIdentity(if (user.isGuest) "guest:" + (user.walletId ?: "unknown") else "local:" + user.email.trim().lowercase()))
