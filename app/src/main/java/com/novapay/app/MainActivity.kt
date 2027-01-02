@@ -59,7 +59,13 @@ class MainActivity:ComponentActivity(){
  var currentUser by remember{mutableStateOf(NovaSupabase.currentUser() ?: authStorage.getCurrentUser())}
  var page by rememberSaveable{mutableIntStateOf(0)}
  var hidden by rememberSaveable{mutableStateOf(false)}
- val accountScope = AccountStorageScope.forUser(currentUser)
+ val accountIdentity = when {
+  currentUser == null -> "anonymous"
+  currentUser!!.isRemote -> "remote:" + (currentUser!!.storageId ?: currentUser!!.email.trim().lowercase())
+  currentUser!!.isGuest -> "guest:" + (currentUser!!.walletId ?: "unknown")
+  else -> "local:" + currentUser!!.email.trim().lowercase()
+ }
+ val accountScope = AccountStorageScope.forIdentity(accountIdentity)
  var frozen by remember(accountScope){mutableStateOf(prefs.getBoolean(AccountStorageScope.key(accountScope, KEY_FROZEN), false))}
  var spendingLimit by remember(accountScope){mutableIntStateOf(prefs.getInt(AccountStorageScope.key(accountScope, KEY_LIMIT),100000))}
  var balance by remember(accountScope){mutableLongStateOf(prefs.getLong(AccountStorageScope.key(accountScope, KEY_BALANCE),125000L))}
@@ -118,7 +124,7 @@ class MainActivity:ComponentActivity(){
        System.currentTimeMillis() >= expiry
    ) {
     authStorage.logout()
-    clearAccountDemoPrefs(prefs, accountScope)
+    AccountStorageScope.clearDemoPrefs(prefs, accountScope)
     balance = 125000L
     history = ""
     frozen = false
@@ -139,7 +145,7 @@ class MainActivity:ComponentActivity(){
     },
     onAuthenticated={user->
     if(user.isGuest){
-     clearAccountDemoPrefs(prefs, AccountStorageScope.forUser(user))
+     AccountStorageScope.clearDemoPrefs(prefs, if (user.isGuest) "guest:" + (user.walletId ?: "unknown") else "local:" + user.email.trim().lowercase())
      balance=125000L
      history=""
      frozen=false
@@ -189,7 +195,7 @@ class MainActivity:ComponentActivity(){
         }
         if (signedOut) {
          if(user.isGuest){
-          clearAccountDemoPrefs(prefs, accountScope)
+          AccountStorageScope.clearDemoPrefs(prefs, accountScope)
           balance=125000L
           history=""
           frozen=false
