@@ -22,6 +22,14 @@ internal object AuthValidation {
         }
     }
 
+    fun resendConfirmationError(email: String): String? {
+        return if (!email.trim().matches(Regex("""^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"""))) {
+            "Saisis une adresse e-mail valide avant de demander le renvoi."
+        } else {
+            null
+        }
+    }
+
     fun normalizeEmail(email: String): String =
         email.trim().lowercase()
 
