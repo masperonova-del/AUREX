@@ -3,6 +3,7 @@ package com.novapay.app
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.Postgrest
 
 /**
  * Shared Supabase client.
@@ -21,6 +22,7 @@ object NovaSupabase {
         supabaseUrl = BuildConfig.SUPABASE_URL.ifBlank { "https://example.supabase.co" },
         supabaseKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY.ifBlank { "missing-publishable-key" }
     ) {
+        install(Postgrest)
         install(Auth) {
             host = "auth"
             scheme = "aurex"
