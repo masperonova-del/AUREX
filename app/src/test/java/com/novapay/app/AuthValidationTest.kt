@@ -93,6 +93,19 @@ class AuthValidationTest {
     }
 
     @Test
+    fun resendConfirmationAcceptsValidEmail() {
+        assertNull(AuthValidation.resendConfirmationError("nova@example.com"))
+    }
+
+    @Test
+    fun resendConfirmationRejectsMalformedEmail() {
+        assertEquals(
+            "Saisis une adresse e-mail valide avant de demander le renvoi.",
+            AuthValidation.resendConfirmationError("nova@")
+        )
+    }
+
+    @Test
     fun mapsInvalidCredentialsToSafeFrenchMessage() {
         assertEquals(
             "Adresse e-mail ou mot de passe incorrect.",
