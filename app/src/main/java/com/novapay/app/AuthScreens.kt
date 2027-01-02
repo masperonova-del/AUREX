@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private val AuthInk = Color(0xFF070A11)
 private val AuthPanel = Color(0xFF111827)
@@ -36,7 +37,8 @@ fun AuthScreen(
     authStorage: AuthStorage,
     onAuthenticated: (AuthUser) -> Unit,
     onSignUp: suspend (String, String, String, String) -> RemoteAuthResult,
-    onSignIn: suspend (String, String) -> RemoteAuthResult
+    onSignIn: suspend (String, String) -> RemoteAuthResult,
+    onResendConfirmation: suspend (String) -> RemoteAuthResult
 ) {
     var mode by remember { mutableIntStateOf(0) }
     var name by remember { mutableStateOf("") }
@@ -47,7 +49,17 @@ fun AuthScreen(
     var guestDurationHours by remember { mutableStateOf(24L) }
     var message by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
+    var isResendingConfirmation by remember { mutableStateOf(false) }
+    var confirmationMessage by remember { mutableStateOf("") }
+    var resendCooldownSeconds by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(resendCooldownSeconds) {
+        if (resendCooldownSeconds > 0) {
+            delay(1_000)
+            resendCooldownSeconds -= 1
+        }
+    }
 
     BackHandler(enabled = mode != 0 && !isLoading) {
         message = ""
@@ -171,7 +183,7 @@ fun AuthScreen(
                             Text("Créer mon compte", color = AuthText, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                             Text("Le numéro de téléphone est facultatif.", color = AuthMuted, fontSize = 12.sp)
                             AuthField(name, { name = it; message = "" }, "Nom d'affichage")
-                            AuthField(email, { email = it; message = "" }, "Adresse e-mail", KeyboardType.Email)
+                            AuthField(email, { email = it; message = ""; confirmationMessage = "" }, "Adresse e-mail", KeyboardType.Email)
                             AuthField(phone, { phone = it; message = "" }, "Téléphone (facultatif)", KeyboardType.Phone)
                             AuthField(
                                 password,
@@ -228,6 +240,42 @@ fun AuthScreen(
                                 onTogglePasswordVisibility = { passwordVisible = !passwordVisible }
                             )
                             AuthMessage(message)
+                            if (confirmationMessage.isNotBlank()) {
+                                Text(confirmationMessage, color = Color(0xFF8ED6A5), fontSize = 12.sp, lineHeight = 17.sp)
+                            }
+                            TextButton(
+                                enabled = !isLoading && !isResendingConfirmation &&
+                                    resendCooldownSeconds == 0 && email.trim().contains("@"),
+                                onClick = {
+                                    scope.launch {
+                                        isResendingConfirmation = true
+                                        message = ""
+                                        confirmationMessage = ""
+                                        try {
+                                            val result = onResendConfirmation(email.trim())
+                                            if (result.success) confirmationMessage = result.message
+                                            else message = result.message.ifBlank {
+                                                "Le renvoi n'a pas abouti. Vérifie l'adresse et réessaie plus tard."
+                                            }
+                                        } catch (_: Exception) {
+                                            message = "Impossible de demander le renvoi. Vérifie Internet puis réessaie."
+                                        } finally {
+                                            resendCooldownSeconds = 60
+                                            isResendingConfirmation = false
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    when {
+                                        isResendingConfirmation -> "Envoi en cours..."
+                                        resendCooldownSeconds > 0 -> "Réessayer dans ${resendCooldownSeconds}s"
+                                        else -> "Renvoyer l'e-mail de confirmation"
+                                    },
+                                    color = AuthGold,
+                                    fontSize = 12.sp
+                                )
+                            }
                             AuthButton(if (isLoading) "Connexion..." else "Se connecter", enabled = !isLoading) {
                                 scope.launch {
                                     isLoading = true
