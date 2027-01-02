@@ -102,14 +102,14 @@ class MainActivity:ComponentActivity(){
   }
  }
 
- LaunchedEffect(currentUser?.isRemote) {
+ LaunchedEffect(accountScope) {
+  // Never keep the previous account's remote history visible during an account switch.
+  remoteTransactions = emptyList()
+  remoteHistoryError = ""
   if (currentUser?.isRemote == true) {
    runCatching { SupabaseAuthRepository.fetchDemoTransactions() }
     .onSuccess { remoteTransactions = it; remoteHistoryError = "" }
     .onFailure { remoteHistoryError = "Historique synchronisé indisponible. Vérifie ta connexion puis réessaie." }
-  } else {
-   remoteTransactions = emptyList()
-   remoteHistoryError = ""
   }
  }
 
