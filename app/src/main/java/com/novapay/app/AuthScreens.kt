@@ -22,6 +22,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private val AuthInk = Color(0xFF070A11)
 private val AuthPanel = Color(0xFF111827)
@@ -33,7 +35,10 @@ private val AuthBlue = Color(0xFF243653)
 @Composable
 fun AuthScreen(
     authStorage: AuthStorage,
-    onAuthenticated: (AuthUser) -> Unit
+    onAuthenticated: (AuthUser) -> Unit,
+    onSignUp: suspend (String, String, String, String) -> RemoteAuthResult,
+    onSignIn: suspend (String, String) -> RemoteAuthResult,
+    onResendConfirmation: suspend (String) -> RemoteAuthResult
 ) {
     var mode by remember { mutableIntStateOf(0) }
     var name by remember { mutableStateOf("") }
@@ -43,8 +48,20 @@ fun AuthScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var guestDurationHours by remember { mutableStateOf(24L) }
     var message by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var isResendingConfirmation by remember { mutableStateOf(false) }
+    var confirmationMessage by remember { mutableStateOf("") }
+    var resendCooldownSeconds by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
 
-    BackHandler(enabled = mode != 0) {
+    LaunchedEffect(resendCooldownSeconds) {
+        if (resendCooldownSeconds > 0) {
+            delay(1_000)
+            resendCooldownSeconds -= 1
+        }
+    }
+
+    BackHandler(enabled = mode != 0 && !isLoading) {
         message = ""
         mode = 0
     }
@@ -69,12 +86,12 @@ fun AuthScreen(
                         .background(Brush.linearGradient(listOf(AuthBlue, AuthPanel))),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("N", color = AuthGold, fontSize = 31.sp, fontWeight = FontWeight.Black)
+                    Text("A", color = AuthGold, fontSize = 31.sp, fontWeight = FontWeight.Black)
                 }
                 Spacer(Modifier.width(13.dp))
                 Column {
                     Text(
-                        "NOVA PAY",
+                        "AUREX",
                         color = AuthText,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -118,7 +135,7 @@ fun AuthScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                "Découvrez l'expérience NOVA PAY. Choisissez un compte local ou explorez l'application avec un portefeuille temporaire.",
+                                "Découvrez AUREX avec un compte connecté ou explorez l'interface grâce au portefeuille invité temporaire.",
                                 color = AuthMuted,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp
@@ -149,7 +166,16 @@ fun AuthScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("J'ai déjà un compte • Se connecter", color = AuthMuted)
+                                Text("J'ai déjà un compte AUREX • Se connecter", color = AuthMuted)
+                            }
+                            TextButton(
+                                onClick = {
+                                    message = ""
+                                    mode = 4
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Ancien compte local sur cet appareil", color = AuthMuted, fontSize = 11.sp)
                             }
                         }
 
@@ -157,7 +183,7 @@ fun AuthScreen(
                             Text("Créer mon compte", color = AuthText, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                             Text("Le numéro de téléphone est facultatif.", color = AuthMuted, fontSize = 12.sp)
                             AuthField(name, { name = it; message = "" }, "Nom d'affichage")
-                            AuthField(email, { email = it; message = "" }, "Adresse e-mail", KeyboardType.Email)
+                            AuthField(email, { email = it; message = ""; confirmationMessage = "" }, "Adresse e-mail", KeyboardType.Email)
                             AuthField(phone, { phone = it; message = "" }, "Téléphone (facultatif)", KeyboardType.Phone)
                             AuthField(
                                 password,
@@ -169,34 +195,34 @@ fun AuthScreen(
                                 onTogglePasswordVisibility = { passwordVisible = !passwordVisible }
                             )
                             Text(
-                                "L'e-mail sert à retrouver ce compte sur cet appareil. La synchronisation distante n'est pas encore activée.",
+                                "Compte AUREX connecté. Un e-mail de confirmation peut être nécessaire avant la première connexion.",
                                 color = AuthMuted,
                                 fontSize = 11.sp,
                                 lineHeight = 16.sp
                             )
                             AuthMessage(message)
-                            AuthButton("Créer mon compte") {
-                                val result = authStorage.register(
-                                    name.trim(),
-                                    email.trim(),
-                                    phone.trim(),
-                                    password
-                                )
-                                when (result) {
-                                    AuthStorageResult.SUCCESS -> {
-                                        val user = authStorage.getCurrentUser()
-                                        if (user != null) onAuthenticated(user)
-                                        else message = "Impossible de charger le compte."
+                            AuthButton(if (isLoading) "Création..." else "Créer mon compte", enabled = !isLoading) {
+                                scope.launch {
+                                    isLoading = true
+                                    message = ""
+                                    try {
+                                        val result = onSignUp(name.trim(), email.trim(), phone.trim(), password)
+                                        if (result.user != null) {
+                                            password = ""
+                                            onAuthenticated(result.user)
+                                        } else {
+                                            message = result.message.ifBlank {
+                                                "La création du compte a échoué. Réessaie."
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                        message = "Connexion impossible. Vérifie Internet puis réessaie."
+                                    } finally {
+                                        isLoading = false
                                     }
-                                    AuthStorageResult.ACCOUNT_EXISTS ->
-                                        message = "Un compte existe déjà sur cet appareil."
-                                    AuthStorageResult.INVALID_DATA ->
-                                        message = "Vérifie le nom, l'adresse e-mail et le mot de passe."
-                                    AuthStorageResult.ERROR ->
-                                        message = "Une erreur est survenue. Réessaie."
                                 }
                             }
-                            TextButton(onClick = { message = ""; mode = 0 }) {
+                            TextButton(enabled = !isLoading, onClick = { message = ""; mode = 0 }) {
                                 Text("Retour", color = AuthMuted)
                             }
                         }
@@ -214,14 +240,89 @@ fun AuthScreen(
                                 onTogglePasswordVisibility = { passwordVisible = !passwordVisible }
                             )
                             AuthMessage(message)
-                            AuthButton("Se connecter") {
-                                val success = authStorage.login(email.trim(), password)
-                                if (success) {
+                            if (confirmationMessage.isNotBlank()) {
+                                Text(confirmationMessage, color = Color(0xFF8ED6A5), fontSize = 12.sp, lineHeight = 17.sp)
+                            }
+                            TextButton(
+                                enabled = !isLoading && !isResendingConfirmation &&
+                                    resendCooldownSeconds == 0 && email.trim().contains("@"),
+                                onClick = {
+                                    scope.launch {
+                                        isResendingConfirmation = true
+                                        message = ""
+                                        confirmationMessage = ""
+                                        try {
+                                            val result = onResendConfirmation(email.trim())
+                                            if (result.success) confirmationMessage = result.message
+                                            else message = result.message.ifBlank {
+                                                "Le renvoi n'a pas abouti. Vérifie l'adresse et réessaie plus tard."
+                                            }
+                                        } catch (_: Exception) {
+                                            message = "Impossible de demander le renvoi. Vérifie Internet puis réessaie."
+                                        } finally {
+                                            resendCooldownSeconds = 60
+                                            isResendingConfirmation = false
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    when {
+                                        isResendingConfirmation -> "Envoi en cours..."
+                                        resendCooldownSeconds > 0 -> "Réessayer dans ${resendCooldownSeconds}s"
+                                        else -> "Renvoyer l'e-mail de confirmation"
+                                    },
+                                    color = AuthGold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            AuthButton(if (isLoading) "Connexion..." else "Se connecter", enabled = !isLoading) {
+                                scope.launch {
+                                    isLoading = true
+                                    message = ""
+                                    try {
+                                        val result = onSignIn(email.trim(), password)
+                                        if (result.user != null) {
+                                            password = ""
+                                            onAuthenticated(result.user)
+                                        } else {
+                                            message = result.message.ifBlank {
+                                                "La connexion a échoué. Vérifie tes identifiants puis réessaie."
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                        message = "Connexion impossible. Vérifie Internet puis réessaie."
+                                    } finally {
+                                        isLoading = false
+                                    }
+                                }
+                            }
+                            TextButton(enabled = !isLoading, onClick = { message = ""; mode = 0 }) {
+                                Text("Retour", color = AuthMuted)
+                            }
+                        }
+
+                        4 -> {
+                            Text("Ancien compte local", color = AuthText, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                            Text("Connexion conservée uniquement pour les comptes créés sur cet appareil avant AUREX connecté.", color = AuthMuted, fontSize = 12.sp)
+                            AuthField(email, { email = it; message = "" }, "Adresse e-mail", KeyboardType.Email)
+                            AuthField(
+                                password,
+                                { password = it; message = "" },
+                                "Mot de passe",
+                                KeyboardType.Password,
+                                isPassword = true,
+                                passwordVisible = passwordVisible,
+                                onTogglePasswordVisibility = { passwordVisible = !passwordVisible }
+                            )
+                            AuthMessage(message)
+                            AuthButton("Se connecter sur cet appareil") {
+                                if (authStorage.login(email.trim(), password)) {
                                     val user = authStorage.getCurrentUser()
                                     if (user != null) onAuthenticated(user)
-                                    else message = "Impossible de charger le compte."
+                                    else message = "Impossible de charger l'ancien compte."
                                 } else {
-                                    message = "E-mail ou mot de passe incorrect."
+                                    message = "Ancien compte local introuvable ou mot de passe incorrect."
                                 }
                             }
                             TextButton(onClick = { message = ""; mode = 0 }) {
@@ -288,7 +389,7 @@ fun AuthScreen(
 
             Spacer(Modifier.height(18.dp))
             Text(
-                "NOVA PAY • VERSION DE DÉMONSTRATION • AUCUN PAIEMENT RÉEL",
+                "AUREX • VERSION DE DÉMONSTRATION • AUCUN PAIEMENT RÉEL",
                 color = AuthMuted,
                 fontSize = 9.sp,
                 letterSpacing = 0.6.sp
@@ -375,10 +476,12 @@ private fun AuthField(
 @Composable
 private fun AuthButton(
     text: String,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth().height(52.dp),
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
