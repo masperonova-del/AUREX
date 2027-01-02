@@ -49,6 +49,45 @@ class AuthValidationTest {
     }
 
     @Test
+    fun profileSyncPreservesExistingNameWhenAuthMetadataIsMissing() {
+        assertEquals(
+            "Nom existant",
+            AuthValidation.profileNameForSync("AUREX MEMBER", "Nom existant")
+        )
+    }
+
+    @Test
+    fun profileSyncUsesNewMetadataNameWhenProvided() {
+        assertEquals(
+            "Nouveau nom",
+            AuthValidation.profileNameForSync("Nouveau nom", "Ancien nom")
+        )
+    }
+
+    @Test
+    fun explicitProfileUpdateCanSetFallbackName() {
+        assertEquals(
+            "AUREX MEMBER",
+            AuthValidation.profileNameForSync(" ", "Nom existant", preserveMissingMetadata = false)
+        )
+    }
+
+    @Test
+    fun profileSyncPreservesExistingPhoneWhenAuthMetadataIsMissing() {
+        assertEquals(
+            "061234567",
+            AuthValidation.profilePhoneForSync("", "061234567")
+        )
+    }
+
+    @Test
+    fun explicitProfileUpdateCanClearPhone() {
+        assertNull(
+            AuthValidation.profilePhoneForSync("", "061234567", preserveMissingMetadata = false)
+        )
+    }
+
+    @Test
     fun emailNormalizationTrimsAndLowercases() {
         assertEquals("nova@example.com", AuthValidation.normalizeEmail("  NOVA@Example.COM "))
     }
