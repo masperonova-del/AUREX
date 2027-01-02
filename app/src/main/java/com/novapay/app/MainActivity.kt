@@ -67,13 +67,23 @@ class MainActivity:ComponentActivity(){
  var txAmount by rememberSaveable{mutableStateOf("")}
  var txLabel by rememberSaveable{mutableStateOf("")}
  var txError by rememberSaveable{mutableStateOf("")}
+ var txSaving by rememberSaveable{mutableStateOf(false)}
+ var remoteTransactions by remember{mutableStateOf<List<DemoTransactionRecord>>(emptyList())}
+ var remoteHistoryError by remember{mutableStateOf("")}
  var dialog by remember{mutableStateOf(false)}
 
  LaunchedEffect(Unit) {
+  NovaSupabase.currentUser()?.let { remoteUser ->
+   val synced = runCatching { SupabaseAuthRepository.syncProfile(remoteUser) }.getOrNull()
+   currentUser = synced?.user ?: remoteUser
+  }
   NovaSupabase.client.auth.sessionStatus.collect { status ->
    when (status) {
     is SessionStatus.Authenticated -> {
-     NovaSupabase.currentUser()?.let { currentUser = it }
+     NovaSupabase.currentUser()?.let { remoteUser ->
+      val synced = runCatching { SupabaseAuthRepository.syncProfile(remoteUser) }.getOrNull()
+      currentUser = synced?.user ?: remoteUser
+     }
     }
     is SessionStatus.NotAuthenticated -> {
      if (currentUser?.isRemote == true) {
@@ -82,6 +92,17 @@ class MainActivity:ComponentActivity(){
     }
     SessionStatus.Initializing, is SessionStatus.RefreshFailure -> Unit
    }
+  }
+ }
+
+ LaunchedEffect(currentUser?.isRemote) {
+  if (currentUser?.isRemote == true) {
+   runCatching { SupabaseAuthRepository.fetchDemoTransactions() }
+    .onSuccess { remoteTransactions = it; remoteHistoryError = "" }
+    .onFailure { remoteHistoryError = "Historique synchronisé indisponible. Vérifie ta connexion puis réessaie." }
+  } else {
+   remoteTransactions = emptyList()
+   remoteHistoryError = ""
   }
  }
 
@@ -147,7 +168,7 @@ class MainActivity:ComponentActivity(){
      when(page){
       0->Home(hidden,{hidden=!hidden},frozen,toggleFrozen,{page=1},{page=2},balance,{transactionDialog=true},user.walletExpiresAt)
       1->Cards(frozen,toggleFrozen,spendingLimit,updateLimit)
-      2->ActivityPage(history)
+      2->ActivityPage(history, currentUser?.isRemote == true, remoteTransactions, remoteHistoryError)
       else->Profile(user=user,open={dialog=true},onProfileUpdated={updated->
         if (user.isRemote) {
          SupabaseAuthRepository.updateProfile(updated.name, updated.phone)
@@ -178,7 +199,42 @@ class MainActivity:ComponentActivity(){
        })
      }
     }
-    if(transactionDialog) AlertDialog(onDismissRequest={transactionDialog=false},containerColor=Panel,title={Text("Transaction simulée",color=Gold)},text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){Text("Démonstration uniquement — aucun paiement réel.",color=Muted,fontSize=12.sp);OutlinedTextField(value=txLabel,onValueChange={txLabel=it;txError=""},label={Text("Libellé")},singleLine=true);OutlinedTextField(value=txAmount,onValueChange={txAmount=it.filter{c->c.isDigit()};txError=""},label={Text("Montant en FCFA")},singleLine=true);if(txError.isNotBlank())Text(txError,color=Color(0xFFFF8A80),fontSize=12.sp)}},confirmButton={TextButton(onClick={val amount=txAmount.toLongOrNull();when{txLabel.isBlank()->txError="Ajoute un libellé.";amount==null||amount<=0->txError="Montant invalide.";amount>balance->txError="Solde fictif insuffisant.";else->{balance-=amount;prefs.edit().putLong(KEY_BALANCE,balance).apply();val row="${System.currentTimeMillis()}|${txLabel.replace("|"," ")}|-$amount";history=if(history.isBlank())row else "$row\n$history";prefs.edit().putString(KEY_HISTORY,history).apply();txLabel="";txAmount="";txError="";transactionDialog=false}}}){Text("Confirmer la simulation",color=Gold)}},dismissButton={TextButton(onClick={transactionDialog=false}){Text("Annuler",color=Muted)}})
+    if(transactionDialog) AlertDialog(onDismissRequest={transactionDialog=false},containerColor=Panel,title={Text("Transaction simulée",color=Gold)},text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){Text("Démonstration uniquement — aucun paiement réel.",color=Muted,fontSize=12.sp);OutlinedTextField(value=txLabel,onValueChange={txLabel=it;txError=""},label={Text("Libellé")},singleLine=true);OutlinedTextField(value=txAmount,onValueChange={txAmount=it.filter{c->c.isDigit()};txError=""},label={Text("Montant en FCFA")},singleLine=true);if(txError.isNotBlank())Text(txError,color=Color(0xFFFF8A80),fontSize=12.sp)}},confirmButton={TextButton(enabled=!txSaving,onClick={
+     val amount=txAmount.toLongOrNull()
+     when {
+      txLabel.isBlank() -> txError="Ajoute un libellé."
+      txLabel.trim().length>80 -> txError="Le libellé doit contenir 80 caractères maximum."
+      amount==null||amount<=0 -> txError="Montant invalide."
+      amount>balance -> txError="Solde fictif insuffisant."
+      else -> {
+       val label=txLabel.trim()
+       txSaving=true
+       scope.launch {
+        val isRemote=currentUser?.isRemote==true
+        val syncError=if(isRemote) SupabaseAuthRepository.insertDemoTransaction(label,amount!!) else null
+        txSaving=false
+        if(syncError!=null) {
+         txError=syncError
+        } else {
+         balance-=amount!!
+         prefs.edit().putLong(KEY_BALANCE,balance).apply()
+         val row="${System.currentTimeMillis()}|${label.replace("|"," ")}|-$amount"
+         history=if(history.isBlank())row else "$row\n$history"
+         prefs.edit().putString(KEY_HISTORY,history).apply()
+         if(isRemote) {
+          runCatching { SupabaseAuthRepository.fetchDemoTransactions() }
+           .onSuccess { remoteTransactions=it; remoteHistoryError="" }
+           .onFailure { remoteHistoryError="Historique synchronisé indisponible. Vérifie ta connexion puis réessaie." }
+         }
+         txLabel=""
+         txAmount=""
+         txError=""
+         transactionDialog=false
+        }
+       }
+      }
+     }
+    }){Text(if(txSaving)"Synchronisation..." else "Confirmer la simulation",color=Gold)},dismissButton={TextButton(onClick={transactionDialog=false}){Text("Annuler",color=Muted)}})
     if(dialog) AlertDialog(onDismissRequest={dialog=false},containerColor=Panel,title={Text("AUREX",color=Gold)},text={Text("Cette rubrique est une maquette. Aucune opération bancaire réelle n'est effectuée.",color=Silver)},confirmButton={TextButton(onClick={dialog=false}){Text("Fermer",color=Gold)}})
    }
   }
@@ -269,11 +325,23 @@ class MainActivity:ComponentActivity(){
  }
 }
 
-@Composable fun ActivityPage(history:String){
+@Composable fun ActivityPage(history:String,isRemote:Boolean=false,remoteTransactions:List<DemoTransactionRecord> = emptyList(),remoteError:String=""){
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=24.dp)){
  Heading("Activité","Transactions fictives enregistrées sur cet appareil")
  Spacer(Modifier.height(16.dp))
- if(history.isBlank()) Text("Aucune transaction simulée pour le moment.",color=Muted)
+ if(isRemote) {
+  when {
+   remoteError.isNotBlank() -> Text(remoteError,color=Color(0xFFFF8A80),fontSize=12.sp)
+   remoteTransactions.isEmpty() -> Text("Aucune transaction simulée synchronisée pour le moment.",color=Muted)
+   else -> remoteTransactions.forEach { item ->
+    val date=item.createdAt.take(16).replace("T"," • ")
+    val amountText="%,d".format(java.util.Locale.FRANCE,item.amount)
+    val incoming=item.direction=="credit"
+    val prefix=if(incoming) "+" else "−"
+    Tx(item.label,"$date • Démonstration synchronisée", "$prefix $amountText ${item.currency}",Icons.Rounded.ReceiptLong,incoming)
+   }
+  }
+ } else if(history.isBlank()) Text("Aucune transaction simulée pour le moment.",color=Muted)
  else history.lines().forEach { line ->
   val parts=line.split("|",limit=3)
   if(parts.size==3){val date=java.text.SimpleDateFormat("dd MMM yyyy • HH:mm",java.util.Locale.FRANCE).format(java.util.Date(parts[0].toLongOrNull()?:0L));Tx(parts[1],"$date • Démonstration",parts[2]+" FCFA",Icons.Rounded.ReceiptLong,false)}
