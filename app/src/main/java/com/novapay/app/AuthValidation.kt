@@ -25,6 +25,32 @@ internal object AuthValidation {
     fun normalizeEmail(email: String): String =
         email.trim().lowercase()
 
+    fun profileNameForSync(
+        metadataName: String,
+        existingName: String?,
+        preserveMissingMetadata: Boolean = true
+    ): String {
+        val candidate = metadataName.trim()
+        if (!preserveMissingMetadata) return candidate.ifBlank { "AUREX MEMBER" }
+        return candidate.takeIf { it.isNotBlank() && it != "AUREX MEMBER" }
+            ?: existingName?.trim()?.takeIf { it.isNotBlank() }
+            ?: "AUREX MEMBER"
+    }
+
+    fun profilePhoneForSync(
+        metadataPhone: String,
+        existingPhone: String?,
+        preserveMissingMetadata: Boolean = true
+    ): String? {
+        val candidate = metadataPhone.trim()
+        if (candidate.isNotBlank()) return candidate
+        return if (preserveMissingMetadata) {
+            existingPhone?.trim()?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    }
+
     fun userFacingError(rawMessage: String): String {
         val detail = rawMessage.lowercase()
         return when {
