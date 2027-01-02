@@ -242,7 +242,6 @@ class MainActivity:ComponentActivity(){
   }
  }
 }
-}
 @Composable fun Brand(){
  Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=22.dp,bottom=22.dp)){
  Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Blue,Panel))).border(1.dp,Gold.copy(.7f),RoundedCornerShape(14.dp)),contentAlignment=Alignment.Center){
