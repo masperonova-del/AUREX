@@ -171,7 +171,9 @@ class MainActivity:ComponentActivity(){
       2->ActivityPage(history, currentUser?.isRemote == true, remoteTransactions, remoteHistoryError)
       else->Profile(user=user,open={dialog=true},onProfileUpdated={updated->
         if (user.isRemote) {
-         SupabaseAuthRepository.updateProfile(updated.name, updated.phone)
+         val result = SupabaseAuthRepository.updateProfile(updated.name, updated.phone)
+         result.user?.let { currentUser = it }
+         result
         } else {
          val saved = authStorage.updateProfile(updated.name,updated.email,updated.phone)
          if (saved != null) RemoteAuthResult(user=saved)
@@ -327,7 +329,7 @@ class MainActivity:ComponentActivity(){
 
 @Composable fun ActivityPage(history:String,isRemote:Boolean=false,remoteTransactions:List<DemoTransactionRecord> = emptyList(),remoteError:String=""){
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=24.dp)){
- Heading("Activité","Transactions fictives enregistrées sur cet appareil")
+ Heading("Activité",if(isRemote) "Transactions fictives synchronisées sur votre compte" else "Transactions fictives enregistrées sur cet appareil")
  Spacer(Modifier.height(16.dp))
  if(isRemote) {
   when {
