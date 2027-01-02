@@ -97,7 +97,14 @@ class MainActivity:ComponentActivity(){
       currentUser = authStorage.getCurrentUser()
      }
     }
-    SessionStatus.Initializing, is SessionStatus.RefreshFailure -> Unit
+    SessionStatus.Initializing -> Unit
+    is SessionStatus.RefreshFailure -> {
+     // A failed refresh means the remote session can no longer be trusted.
+     // Fall back to a separately scoped local account, if one exists.
+     if (currentUser?.isRemote == true) {
+      currentUser = authStorage.getCurrentUser()
+     }
+    }
    }
   }
  }
