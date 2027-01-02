@@ -145,7 +145,7 @@ class MainActivity:ComponentActivity(){
     },
     onAuthenticated={user->
     if(user.isGuest){
-     AccountStorageScope.clearDemoPrefs(prefs, if (user.isGuest) "guest:" + (user.walletId ?: "unknown") else "local:" + user.email.trim().lowercase())
+     AccountStorageScope.clearDemoPrefs(prefs, AccountStorageScope.forIdentity(if (user.isGuest) "guest:" + (user.walletId ?: "unknown") else "local:" + user.email.trim().lowercase()))
      balance=125000L
      history=""
      frozen=false
