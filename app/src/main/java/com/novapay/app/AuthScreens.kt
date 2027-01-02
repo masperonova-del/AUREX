@@ -49,7 +49,7 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    BackHandler(enabled = mode != 0) {
+    BackHandler(enabled = mode != 0 && !isLoading) {
         message = ""
         mode = 0
     }
@@ -192,10 +192,22 @@ fun AuthScreen(
                             AuthButton(if (isLoading) "Création..." else "Créer mon compte", enabled = !isLoading) {
                                 scope.launch {
                                     isLoading = true
-                                    val result = onSignUp(name.trim(), email.trim(), phone.trim(), password)
-                                    isLoading = false
-                                    if (result.user != null) onAuthenticated(result.user)
-                                    else message = result.message
+                                    message = ""
+                                    try {
+                                        val result = onSignUp(name.trim(), email.trim(), phone.trim(), password)
+                                        if (result.user != null) {
+                                            password = ""
+                                            onAuthenticated(result.user)
+                                        } else {
+                                            message = result.message.ifBlank {
+                                                "La création du compte a échoué. Réessaie."
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                        message = "Connexion impossible. Vérifie Internet puis réessaie."
+                                    } finally {
+                                        isLoading = false
+                                    }
                                 }
                             }
                             TextButton(onClick = { message = ""; mode = 0 }) {
@@ -219,10 +231,22 @@ fun AuthScreen(
                             AuthButton(if (isLoading) "Connexion..." else "Se connecter", enabled = !isLoading) {
                                 scope.launch {
                                     isLoading = true
-                                    val result = onSignIn(email.trim(), password)
-                                    isLoading = false
-                                    if (result.user != null) onAuthenticated(result.user)
-                                    else message = result.message
+                                    message = ""
+                                    try {
+                                        val result = onSignIn(email.trim(), password)
+                                        if (result.user != null) {
+                                            password = ""
+                                            onAuthenticated(result.user)
+                                        } else {
+                                            message = result.message.ifBlank {
+                                                "La connexion a échoué. Vérifie tes identifiants puis réessaie."
+                                            }
+                                        }
+                                    } catch (_: Exception) {
+                                        message = "Connexion impossible. Vérifie Internet puis réessaie."
+                                    } finally {
+                                        isLoading = false
+                                    }
                                 }
                             }
                             TextButton(onClick = { message = ""; mode = 0 }) {
