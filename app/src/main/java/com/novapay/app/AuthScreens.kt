@@ -210,7 +210,7 @@ fun AuthScreen(
                                     }
                                 }
                             }
-                            TextButton(onClick = { message = ""; mode = 0 }) {
+                            TextButton(enabled = !isLoading, onClick = { message = ""; mode = 0 }) {
                                 Text("Retour", color = AuthMuted)
                             }
                         }
