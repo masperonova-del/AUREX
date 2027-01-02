@@ -60,16 +60,10 @@ class MainActivity:ComponentActivity(){
  var page by rememberSaveable{mutableIntStateOf(0)}
  var hidden by rememberSaveable{mutableStateOf(false)}
  val accountScope = AccountStorageScope.forUser(currentUser)
- var frozen by remember{mutableStateOf(false)}
- var spendingLimit by remember{mutableIntStateOf(100000)}
- var balance by remember{mutableLongStateOf(125000L)}
- var history by remember{mutableStateOf("")}
- LaunchedEffect(accountScope) {
-  frozen = prefs.getBoolean(AccountStorageScope.key(accountScope, KEY_FROZEN), false)
-  spendingLimit = prefs.getInt(AccountStorageScope.key(accountScope, KEY_LIMIT), 100000)
-  balance = prefs.getLong(AccountStorageScope.key(accountScope, KEY_BALANCE), 125000L)
-  history = prefs.getString(AccountStorageScope.key(accountScope, KEY_HISTORY), "") ?: ""
- }
+ var frozen by remember(accountScope){mutableStateOf(prefs.getBoolean(AccountStorageScope.key(accountScope, KEY_FROZEN), false))}
+ var spendingLimit by remember(accountScope){mutableIntStateOf(prefs.getInt(AccountStorageScope.key(accountScope, KEY_LIMIT),100000))}
+ var balance by remember(accountScope){mutableLongStateOf(prefs.getLong(AccountStorageScope.key(accountScope, KEY_BALANCE),125000L))}
+ var history by remember(accountScope){mutableStateOf(prefs.getString(AccountStorageScope.key(accountScope, KEY_HISTORY),"") ?: "")}
  var transactionDialog by rememberSaveable{mutableStateOf(false)}
  var txAmount by rememberSaveable{mutableStateOf("")}
  var txLabel by rememberSaveable{mutableStateOf("")}
