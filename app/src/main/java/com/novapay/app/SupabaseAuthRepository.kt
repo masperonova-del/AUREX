@@ -2,6 +2,9 @@ package com.novapay.app
 
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.postgrest.from
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -10,21 +13,40 @@ data class RemoteAuthResult(
     val message: String = ""
 )
 
+@Serializable
+data class DemoTransactionRecord(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    val label: String,
+    val amount: Long,
+    val currency: String,
+    val direction: String,
+    val status: String,
+    @SerialName("created_at") val createdAt: String
+)
+
+@Serializable
+private data class ProfileRecord(
+    val id: String,
+    @SerialName("display_name") val displayName: String,
+    val phone: String? = null
+)
+
+@Serializable
+private data class DemoTransactionInsert(
+    @SerialName("user_id") val userId: String,
+    val label: String,
+    val amount: Long,
+    val currency: String = "XAF",
+    val direction: String = "debit",
+    val status: String = "simulated"
+)
+
 object SupabaseAuthRepository {
 
-    suspend fun signUp(
-        name: String,
-        email: String,
-        phone: String,
-        password: String
-    ): RemoteAuthResult {
-        if (!NovaSupabase.isConfigured) {
-            return RemoteAuthResult(message = "La connexion AUREX n'est pas encore configurée.")
-        }
-        AuthValidation.signUpError(name, email, password)?.let {
-            return RemoteAuthResult(message = it)
-        }
-
+    suspend fun signUp(name: String, email: String, phone: String, password: String): RemoteAuthResult {
+        if (!NovaSupabase.isConfigured) return RemoteAuthResult(message = "La connexion AUREX n'est pas encore configurée.")
+        AuthValidation.signUpError(name, email, password)?.let { return RemoteAuthResult(message = it) }
         return try {
             NovaSupabase.client.auth.signUpWith(Email, redirectUrl = NovaSupabase.AUTH_REDIRECT_URL) {
                 this.email = AuthValidation.normalizeEmail(email)
@@ -34,45 +56,54 @@ object SupabaseAuthRepository {
                     if (phone.isNotBlank()) put("phone", phone.trim())
                 }
             }
-
             val user = NovaSupabase.currentUser()
-            if (user != null) {
-                RemoteAuthResult(user = user)
-            } else {
-                RemoteAuthResult(
-                    message = "Compte créé. Consulte ta boîte e-mail pour confirmer l'adresse, puis connecte-toi."
-                )
-            }
+            if (user != null) syncProfile(user)
+            else RemoteAuthResult(message = "Compte créé. Consulte ta boîte e-mail pour confirmer l'adresse, puis connecte-toi.")
         } catch (error: Exception) {
             RemoteAuthResult(message = safeMessage(error))
         }
     }
 
     suspend fun signIn(email: String, password: String): RemoteAuthResult {
-        if (!NovaSupabase.isConfigured) {
-            return RemoteAuthResult(message = "La connexion AUREX n'est pas encore configurée.")
-        }
-        AuthValidation.signInError(email, password)?.let {
-            return RemoteAuthResult(message = it)
-        }
-
+        if (!NovaSupabase.isConfigured) return RemoteAuthResult(message = "La connexion AUREX n'est pas encore configurée.")
+        AuthValidation.signInError(email, password)?.let { return RemoteAuthResult(message = it) }
         return try {
             NovaSupabase.client.auth.signInWith(Email) {
                 this.email = AuthValidation.normalizeEmail(email)
                 this.password = password
             }
             val user = NovaSupabase.currentUser()
-            if (user != null) RemoteAuthResult(user = user)
+            if (user != null) syncProfile(user)
             else RemoteAuthResult(message = "La session n'a pas pu être ouverte. Réessaie.")
         } catch (error: Exception) {
             RemoteAuthResult(message = safeMessage(error))
         }
     }
 
-    suspend fun updateProfile(name: String, phone: String): RemoteAuthResult {
-        if (!NovaSupabase.isConfigured) {
-            return RemoteAuthResult(message = "La connexion AUREX n'est pas disponible.")
+    suspend fun syncProfile(user: AuthUser): RemoteAuthResult {
+        if (!NovaSupabase.isConfigured) return RemoteAuthResult(message = "La connexion AUREX n'est pas disponible.")
+        return try {
+            val userId = currentUserId() ?: return RemoteAuthResult(message = "Session expirée. Reconnecte-toi.")
+            val name = user.name.trim().ifBlank { "AUREX MEMBER" }
+            val phone = user.phone.trim().ifBlank { null }
+            NovaSupabase.client.from("profiles").insert(
+                ProfileRecord(id = userId, displayName = name, phone = phone),
+                upsert = true,
+                onConflict = "id"
+            )
+            val saved = NovaSupabase.client.from("profiles").select {
+                filter { eq("id", userId) }
+            }.decodeList<ProfileRecord>().firstOrNull()
+                ?: return RemoteAuthResult(message = "Le profil n'a pas pu être relu après synchronisation.")
+            RemoteAuthResult(user = user.copy(name = saved.displayName, phone = saved.phone.orEmpty(), isRemote = true))
+        } catch (error: Exception) {
+            RemoteAuthResult(message = safeMessage(error))
         }
+    }
+
+    suspend fun updateProfile(name: String, phone: String): RemoteAuthResult {
+        if (!NovaSupabase.isConfigured) return RemoteAuthResult(message = "La connexion AUREX n'est pas disponible.")
+        if (name.isBlank()) return RemoteAuthResult(message = "Le nom ne peut pas être vide.")
         return try {
             NovaSupabase.client.auth.updateUser {
                 data {
@@ -81,16 +112,42 @@ object SupabaseAuthRepository {
                 }
             }
             val user = NovaSupabase.currentUser()
-            if (user != null) RemoteAuthResult(user = user)
-            else RemoteAuthResult(message = "Le profil n'a pas pu être actualisé.")
+                ?: return RemoteAuthResult(message = "La session n'a pas pu être actualisée.")
+            syncProfile(user)
         } catch (error: Exception) {
             RemoteAuthResult(message = safeMessage(error))
         }
     }
 
+    suspend fun insertDemoTransaction(label: String, amount: Long): String? {
+        if (!NovaSupabase.isConfigured) return "La synchronisation AUREX n'est pas disponible."
+        if (label.isBlank() || label.length > 80 || amount <= 0L) return "Libellé ou montant invalide."
+        return try {
+            val userId = currentUserId() ?: return "Session expirée. Reconnecte-toi avant de réessayer."
+            NovaSupabase.client.from("demo_transactions").insert(
+                DemoTransactionInsert(userId = userId, label = label.trim(), amount = amount)
+            )
+            null
+        } catch (error: Exception) {
+            safeMessage(error)
+        }
+    }
+
+    suspend fun fetchDemoTransactions(): List<DemoTransactionRecord> {
+        val userId = currentUserId() ?: return emptyList()
+        return NovaSupabase.client.from("demo_transactions").select {
+            filter { eq("user_id", userId) }
+        }.decodeList<DemoTransactionRecord>()
+            .filter { it.status == "simulated" && it.currency == "XAF" }
+            .sortedByDescending { it.createdAt }
+    }
+
     suspend fun signOut() {
         NovaSupabase.client.auth.signOut()
     }
+
+    private fun currentUserId(): String? =
+        NovaSupabase.client.auth.currentSessionOrNull()?.user?.id
 
     private fun safeMessage(error: Exception): String =
         AuthValidation.userFacingError(error.message.orEmpty())
