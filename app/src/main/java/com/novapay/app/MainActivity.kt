@@ -59,10 +59,17 @@ class MainActivity:ComponentActivity(){
  var currentUser by remember{mutableStateOf(NovaSupabase.currentUser() ?: authStorage.getCurrentUser())}
  var page by rememberSaveable{mutableIntStateOf(0)}
  var hidden by rememberSaveable{mutableStateOf(false)}
- var frozen by remember{mutableStateOf(prefs.getBoolean(KEY_FROZEN,false))}
- var spendingLimit by remember{mutableIntStateOf(prefs.getInt(KEY_LIMIT,100000))}
- var balance by remember{mutableLongStateOf(prefs.getLong(KEY_BALANCE,125000L))}
- var history by remember{mutableStateOf(prefs.getString(KEY_HISTORY,"") ?: "")}
+ val accountScope = AccountStorageScope.forUser(currentUser)
+ var frozen by remember{mutableStateOf(false)}
+ var spendingLimit by remember{mutableIntStateOf(100000)}
+ var balance by remember{mutableLongStateOf(125000L)}
+ var history by remember{mutableStateOf("")}
+ LaunchedEffect(accountScope) {
+  frozen = prefs.getBoolean(AccountStorageScope.key(accountScope, KEY_FROZEN), false)
+  spendingLimit = prefs.getInt(AccountStorageScope.key(accountScope, KEY_LIMIT), 100000)
+  balance = prefs.getLong(AccountStorageScope.key(accountScope, KEY_BALANCE), 125000L)
+  history = prefs.getString(AccountStorageScope.key(accountScope, KEY_HISTORY), "") ?: ""
+ }
  var transactionDialog by rememberSaveable{mutableStateOf(false)}
  var txAmount by rememberSaveable{mutableStateOf("")}
  var txLabel by rememberSaveable{mutableStateOf("")}
@@ -117,7 +124,7 @@ class MainActivity:ComponentActivity(){
        System.currentTimeMillis() >= expiry
    ) {
     authStorage.logout()
-    prefs.edit().clear().apply()
+    clearAccountDemoPrefs(prefs, accountScope)
     balance = 125000L
     history = ""
     frozen = false
@@ -138,7 +145,7 @@ class MainActivity:ComponentActivity(){
     },
     onAuthenticated={user->
     if(user.isGuest){
-     prefs.edit().clear().apply()
+     clearAccountDemoPrefs(prefs, AccountStorageScope.forUser(user))
      balance=125000L
      history=""
      frozen=false
@@ -151,11 +158,11 @@ class MainActivity:ComponentActivity(){
    val user=currentUser!!
    val toggleFrozen={
     frozen=!frozen
-    prefs.edit().putBoolean(KEY_FROZEN,frozen).apply()
+    prefs.edit().putBoolean(AccountStorageScope.key(accountScope, KEY_FROZEN),frozen).apply()
    }
    val updateLimit:(Int)->Unit={value->
     spendingLimit=value
-    prefs.edit().putInt(KEY_LIMIT,value).apply()
+    prefs.edit().putInt(AccountStorageScope.key(accountScope, KEY_LIMIT),value).apply()
    }
    Scaffold(containerColor=Ink,bottomBar={
     NavigationBar(containerColor=Color(0xFF0D1320)){
@@ -188,7 +195,7 @@ class MainActivity:ComponentActivity(){
         }
         if (signedOut) {
          if(user.isGuest){
-          prefs.edit().clear().apply()
+          clearAccountDemoPrefs(prefs, accountScope)
           balance=125000L
           history=""
           frozen=false
@@ -219,10 +226,10 @@ class MainActivity:ComponentActivity(){
          txError=syncError
         } else {
          balance-=amount!!
-         prefs.edit().putLong(KEY_BALANCE,balance).apply()
+         prefs.edit().putLong(AccountStorageScope.key(accountScope, KEY_BALANCE),balance).apply()
          val row="${System.currentTimeMillis()}|${label.replace("|"," ")}|-$amount"
          history=if(history.isBlank())row else "$row\n$history"
-         prefs.edit().putString(KEY_HISTORY,history).apply()
+         prefs.edit().putString(AccountStorageScope.key(accountScope, KEY_HISTORY),history).apply()
          if(isRemote) {
           runCatching { SupabaseAuthRepository.fetchDemoTransactions() }
            .onSuccess { remoteTransactions=it; remoteHistoryError="" }
