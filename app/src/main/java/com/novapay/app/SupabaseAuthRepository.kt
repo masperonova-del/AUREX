@@ -1,6 +1,7 @@
 package com.novapay.app
 
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import kotlinx.serialization.SerialName
@@ -10,7 +11,8 @@ import kotlinx.serialization.json.put
 
 data class RemoteAuthResult(
     val user: AuthUser? = null,
-    val message: String = ""
+    val message: String = "",
+    val success: Boolean = false
 )
 
 @Serializable
@@ -59,6 +61,28 @@ object SupabaseAuthRepository {
             val user = NovaSupabase.currentUser()
             if (user != null) syncProfile(user)
             else RemoteAuthResult(message = "Compte créé. Consulte ta boîte e-mail pour confirmer l'adresse, puis connecte-toi.")
+        } catch (error: Exception) {
+            RemoteAuthResult(message = safeMessage(error))
+        }
+    }
+
+    suspend fun resendSignupConfirmation(email: String): RemoteAuthResult {
+        if (!NovaSupabase.isConfigured) {
+            return RemoteAuthResult(message = "La connexion AUREX n'est pas encore configurée.")
+        }
+        AuthValidation.resendConfirmationError(email)?.let {
+            return RemoteAuthResult(message = it)
+        }
+        return try {
+            NovaSupabase.client.auth.resendEmail(
+                type = OtpType.Email.SIGNUP,
+                email = AuthValidation.normalizeEmail(email),
+                redirectUrl = NovaSupabase.AUTH_REDIRECT_URL
+            )
+            RemoteAuthResult(
+                message = "Demande traitée. Si ce compte attend une confirmation, vérifie ta boîte de réception et tes courriers indésirables.",
+                success = true
+            )
         } catch (error: Exception) {
             RemoteAuthResult(message = safeMessage(error))
         }
