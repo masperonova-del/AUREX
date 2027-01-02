@@ -86,11 +86,11 @@ object SupabaseAuthRepository {
             val userId = currentUserId() ?: return RemoteAuthResult(message = "Session expirée. Reconnecte-toi.")
             val name = user.name.trim().ifBlank { "AUREX MEMBER" }
             val phone = user.phone.trim().ifBlank { null }
-            NovaSupabase.client.from("profiles").insert(
-                ProfileRecord(id = userId, displayName = name, phone = phone),
-                upsert = true,
+            NovaSupabase.client.from("profiles").upsert(
+                ProfileRecord(id = userId, displayName = name, phone = phone)
+            ) {
                 onConflict = "id"
-            )
+            }
             val saved = NovaSupabase.client.from("profiles").select {
                 filter { eq("id", userId) }
             }.decodeList<ProfileRecord>().firstOrNull()
