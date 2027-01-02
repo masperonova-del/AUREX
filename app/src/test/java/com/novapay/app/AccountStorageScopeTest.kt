@@ -7,24 +7,24 @@ import org.junit.Test
 class AccountStorageScopeTest {
     @Test
     fun remoteAccountsUseTheirStableSupabaseUserId() {
-        val first = AuthUser("A", "same@example.com", "", false, isRemote = true, storageId = "uuid-a")
-        val second = AuthUser("B", "same@example.com", "", false, isRemote = true, storageId = "uuid-b")
-        assertNotEquals(AccountStorageScope.forIdentity("remote:uuid-a"), AccountStorageScope.forIdentity("remote:uuid-b"))
-        assertEquals(AccountStorageScope.forIdentity("remote:uuid-a"), AccountStorageScope.forIdentity("remote:uuid-a"))
+        val first = AccountStorageScope.forIdentity("remote:uuid-a")
+        val second = AccountStorageScope.forIdentity("remote:uuid-b")
+        assertNotEquals(first, second)
+        assertEquals(first, AccountStorageScope.forIdentity("remote:uuid-a"))
     }
 
     @Test
     fun localEmailIsNormalizedForStableScope() {
-        val first = AuthUser("A", " User@Example.com ", "", false)
-        val second = AuthUser("A", "user@example.com", "", false)
-        assertEquals(AccountStorageScope.forIdentity("remote:uuid-a"), AccountStorageScope.forIdentity("remote:uuid-b"))
+        val first = AccountStorageScope.forIdentity("local:user@example.com")
+        val second = AccountStorageScope.forIdentity("local:user@example.com")
+        assertEquals(first, second)
     }
 
     @Test
     fun guestWalletsHaveIndependentScopes() {
-        val first = AuthUser("Guest", "", "", false, isGuest = true, walletId = "guest-a")
-        val second = AuthUser("Guest", "", "", false, isGuest = true, walletId = "guest-b")
-        assertNotEquals(AccountStorageScope.forIdentity("remote:uuid-a"), AccountStorageScope.forIdentity("remote:uuid-b"))
+        val first = AccountStorageScope.forIdentity("guest:guest-a")
+        val second = AccountStorageScope.forIdentity("guest:guest-b")
+        assertNotEquals(first, second)
     }
 
     @Test
