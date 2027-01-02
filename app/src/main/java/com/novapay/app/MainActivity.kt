@@ -236,7 +236,7 @@ class MainActivity:ComponentActivity(){
        }
       }
      }
-    }){Text(if(txSaving)"Synchronisation..." else "Confirmer la simulation",color=Gold)},dismissButton={TextButton(onClick={transactionDialog=false}){Text("Annuler",color=Muted)}})
+    }){Text(if(txSaving)"Synchronisation..." else "Confirmer la simulation",color=Gold)}},dismissButton={TextButton(onClick={transactionDialog=false}){Text("Annuler",color=Muted)}})
     if(dialog) AlertDialog(onDismissRequest={dialog=false},containerColor=Panel,title={Text("AUREX",color=Gold)},text={Text("Cette rubrique est une maquette. Aucune opération bancaire réelle n'est effectuée.",color=Silver)},confirmButton={TextButton(onClick={dialog=false}){Text("Fermer",color=Gold)}})
    }
   }
