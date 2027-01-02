@@ -38,7 +38,8 @@ object NovaSupabase {
             email = user.email ?: "",
             phone = metadata?.get("phone")?.toString()?.trim('"') ?: "",
             phoneVerified = false,
-            isRemote = true
+            isRemote = true,
+            storageId = user.id
         )
     }
 }
