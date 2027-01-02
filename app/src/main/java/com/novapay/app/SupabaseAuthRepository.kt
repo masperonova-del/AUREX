@@ -80,7 +80,7 @@ object SupabaseAuthRepository {
         }
     }
 
-    suspend fun syncProfile(user: AuthUser): RemoteAuthResult {
+    suspend fun syncProfile(user: AuthUser, preserveMissingMetadata: Boolean = true): RemoteAuthResult {
         if (!NovaSupabase.isConfigured) return RemoteAuthResult(message = "La connexion AUREX n'est pas disponible.")
         return try {
             val userId = currentUserId() ?: return RemoteAuthResult(message = "Session expirée. Reconnecte-toi.")
@@ -89,11 +89,13 @@ object SupabaseAuthRepository {
             }.decodeList<ProfileRecord>().firstOrNull()
             val name = AuthValidation.profileNameForSync(
                 metadataName = user.name,
-                existingName = existing?.displayName
+                existingName = existing?.displayName,
+                preserveMissingMetadata = preserveMissingMetadata
             )
             val phone = AuthValidation.profilePhoneForSync(
                 metadataPhone = user.phone,
-                existingPhone = existing?.phone
+                existingPhone = existing?.phone,
+                preserveMissingMetadata = preserveMissingMetadata
             )
             NovaSupabase.client.from("profiles").upsert(
                 ProfileRecord(id = userId, displayName = name, phone = phone)
